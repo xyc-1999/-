@@ -1,0 +1,8 @@
+# Recreate the target prototype environment from the repository root:
+# conda env create -f environment.yml
+name: edu_rag
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - -r requirements.txt

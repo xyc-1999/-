@@ -1,0 +1,66 @@
+name: edu-rag
+x-backend: &backend
+  image: edu-rag-backend:local
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    MILVUS_URI: http://milvus-standalone:19530
+    MYSQL_HOST: mysql
+    REDIS_HOST: redis
+    DATABASE_URL: ""
+    REDIS_URL: ""
+  networks: [default, milvus]
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+services:
+  mysql:
+    restart: unless-stopped
+    image: mysql:8.4
+    environment:
+      MYSQL_USER: ${MYSQL_USER:?}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      MYSQL_DATABASE: ${MYSQL_DB:?}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+    volumes: [mysql_data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  redis:
+    restart: unless-stopped
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    command: ["sh","-c","exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8901:8900"]
+  worker:
+    <<: *backend
+    command: ["python","-m","app.workers.runner","worker"]
+  kb-worker:
+    <<: *backend
+    command: ["python","-m","app.workers.knowledge"]
+  dispatcher:
+    <<: *backend
+    command: ["python","-m","app.workers.runner","dispatcher"]
+  reconciler:
+    <<: *backend
+    command: ["python","-m","app.workers.runner","reconciler"]
+networks:
+  milvus:
+    external: true
+volumes:
+  mysql_data: {}
+  redis_data: {}

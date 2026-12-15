@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.pip-cache/
 venv/
 env/
 .mypy_cache/
@@ -37,3 +38,25 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# ---- New prototype ----
+.tmp/
+.env.*
+!.env.example
+prototype/api/data/
+prototype/web/dist/
+coverage/
+htmlcov/
+.coverage*
+
+# Local secrets, exports and runtime storage
+deploy/milvus/volumes/
+initial-accounts*.json
+.edu_rag/
+*.pem
+*.key
+*.pfx
+*.zip
+*.sql.gz
+*.csv
+*.xlsx

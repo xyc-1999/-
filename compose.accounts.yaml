@@ -1,0 +1,5 @@
+services:
+  api:
+    image: edu-rag-backend:accounts
+  reconciler:
+    image: edu-rag-backend:accounts

@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!prototype/
+!prototype/api/
+!prototype/api/app/
+!prototype/api/app/**
+**/__pycache__/
+**/*.pyc

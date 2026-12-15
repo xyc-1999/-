@@ -1,0 +1,26 @@
+{
+  "name": "edu-rag-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0",
+    "pinia": "^3.0.0",
+    "element-plus": "^2.10.0",
+    "lucide-vue-next": "^0.525.0",
+    "markdown-it": "^14.1.0",
+    "katex": "^0.16.22",
+    "dompurify": "^3.2.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "@playwright/test": "^1.53.0",
+    "prettier": "^3.5.0"
+  }
+}

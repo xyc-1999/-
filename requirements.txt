@@ -1,0 +1,54 @@
+# Intelligent QA prototype - Python dependencies
+# Design: docs/intelligent-qa-technical-design.md (v0.4)
+# Baseline: CPython 3.12, 64-bit. Use a dedicated virtual environment.
+# Install from the repository root: python -m pip install -r requirements.txt
+# These pins cover direct dependencies; transitive dependencies are not locked.
+# Installing provider libraries does not enable real/paid model calls.
+
+# HTTP API, validation, configuration and file upload
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34
+
+# RAG Agent state graph and message/tool contracts
+langgraph==1.3.1
+langchain-core==1.9.3
+
+# Real model/embedding adapters and textbook chunking
+# Runtime mode remains mock until real providers are explicitly configured.
+langchain-openai==1.8.8
+langchain-text-splitters==1.2.0
+
+# MySQL async access, schema migrations and caching_sha2_password support
+# SQLAlchemy URL: mysql+aiomysql://...
+SQLAlchemy[asyncio]==2.1.10
+aiomysql==0.3.2
+alembic==1.20.1
+cryptography==51.0.1
+
+# Redis Streams, consumer groups and async client (redis.asyncio)
+# Worker / Dispatcher / Reconciler share this environment; no Celery/RQ.
+redis==8.2.0
+
+# Remote Milvus client, NOT the Milvus server or Milvus Lite
+# Validate SDK/server compatibility before enabling real retrieval.
+pymilvus==3.0.4
+
+# Local PDF parsing for textbook ingestion
+mineru==4.4.4
+
+# Provider HTTP calls, structured logs and bounded technical retries
+httpx==0.29.0
+argon2-cffi==25.1.0
+openpyxl==3.1.5
+python-json-logger==4.2.0
+tenacity==9.2.1
+
+# Development and testing
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+respx==0.23.1
+ruff==0.17.6
