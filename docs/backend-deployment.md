@@ -43,6 +43,8 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 打开[登录页](http://127.0.0.1:5173/#/login)。依赖已安装且锁文件未变时可跳过安装。按[前端指南](../prototype/web/README.md)验证师生答疑。
 
+更新[系统提示词](agent-prompts.md)或调整分流后，需要重建后端镜像并更新 worker。管理端统计接口由 api 提供，超时处理由 reconciler 负责。
+
 ## 4. 日常维护
 
 在项目根目录执行。修改 Python 代码后重新构建镜像，修改环境变量后重新执行上面的应用启动命令。查看服务状态与日志可用以下命令。

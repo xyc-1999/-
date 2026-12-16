@@ -36,7 +36,7 @@ def run():
             if expected:
                 assert g['status']=='completed' and m['citations'][0]['version']==expected
             else:
-                assert g['status']=='handed_off' and not g['answer'] and g['reason_code']=='no_matching_knowledge'
+                assert g['status']=='completed' and g['answer_kind']=='clarify' and not m['citations']
         finally:
             user.delete(path)
 

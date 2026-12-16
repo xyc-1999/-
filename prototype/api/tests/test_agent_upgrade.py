@@ -52,7 +52,7 @@ class Regression(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.evidence)
 
     async def test_issues(self):
-        bad = VerificationResult(passed=True, correct=True, complete=False, relevant=True,
+        bad = VerificationResult(action="PASS", passed=True, correct=True, complete=False, relevant=True,
             has_fabricated_source=False, has_unsupported_promise=False, issues=["缺少归纳基础"])
         self.assertFalse(can_publish(bad))
         self.model.verify_general.side_effect=[bad, True]

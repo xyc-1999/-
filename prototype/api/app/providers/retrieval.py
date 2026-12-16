@@ -22,7 +22,7 @@ def question_key(text):
 
 class MockRetrieval:
     async def search(self, query, scope):
-        return [SAMPLE] if "math" in scope and query in {QUESTION, QUESTION + " 示例资料"} else []
+        return [SAMPLE] if "math" in scope and "一元二次方程" in query and "判别式" in query else []
 
     async def assess(self, context, evidence):
         key = question_key(context.question)

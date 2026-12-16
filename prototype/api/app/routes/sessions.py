@@ -161,7 +161,7 @@ async def history(
         op = ">" if order == "asc" else "<"
         items = await rows(
             c,
-            f"SELECT m.*,ak.kind AS answer_kind,COALESCE(am.mode,'mock') AS mode FROM messages m LEFT JOIN answer_kinds ak ON ak.message_id=m.id LEFT JOIN answer_modes am ON am.message_id=m.id WHERE session_id=:s AND revision=:r AND (:cur IS NULL OR seq {op} :cur) ORDER BY seq {order} LIMIT :n",
+            f"SELECT m.*,CASE WHEN m.status IN ('failed','cancelled') THEN (SELECT x.id FROM generations x WHERE x.session_id=:s AND x.assistant_message_id=m.id LIMIT 1) END AS generation_id,ak.kind AS answer_kind,COALESCE(am.mode,'mock') AS mode FROM messages m LEFT JOIN answer_kinds ak ON ak.message_id=m.id LEFT JOIN answer_modes am ON am.message_id=m.id WHERE session_id=:s AND revision=:r AND (:cur IS NULL OR seq {op} :cur) ORDER BY seq {order} LIMIT :n",
             s=id,
             r=s["revision"],
             cur=cursor,

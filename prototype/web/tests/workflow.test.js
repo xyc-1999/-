@@ -10,6 +10,7 @@ async function pageFor(role){
  const p=await browser.newPage()
  p.setDefaultTimeout(12000)
  p.on('pageerror',e=>errors.push(e.name))
+ assert.ok(process.env['QA_PASSWORD_'+role.toUpperCase()], '缺少测试账号密码环境变量 '+role)
  const login=await p.request.post(url+'api/v1/auth/sign-in',{data:{username:role,password:process.env['QA_PASSWORD_'+role.toUpperCase()]}})
  assert.equal(login.status(),200)
  await p.goto(url)
@@ -41,7 +42,7 @@ try{
  await s.setViewportSize({width:1280,height:900})
  await s.locator('.new').click()
  await s.locator('.english').click()
- const question='一般过去时怎么用？'+Date.now()
+ const question='请转接英语老师'
  await s.locator('textarea').fill(question)
  await s.locator('.mode select').selectOption('normal')
  await send()
@@ -83,6 +84,7 @@ test('网络重连、事件补取和清空中的迟到结果', {timeout:55000}, 
  let id
  try{
   const login=await page.request.post(url+'api/v1/auth/sign-in',{data:{username:'student2',password:process.env['QA_PASSWORD_'+'student2'.toUpperCase()]}})
+  assert.equal(login.status(),200,'检查 QA_PASSWORD_STUDENT2 和登录状态')
   const headers={'X-CSRF-Token':(await login.json()).csrf_token}
   const root=url+'api/v1/sessions'
   const created=await page.request.post(root,{headers,data:{title:'断线测试-'+Date.now(),subject_ids:['math']}})

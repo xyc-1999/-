@@ -51,20 +51,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_match_or_wrong_subject(self):
         for args in [dict(question="未知题"), dict(subject_scope=("physics",))]:
             result = await self.ask(**args)
-            self.assertEqual(result.handoff_id, "demo-handoff")
-        self.assertEqual(self.actions.requests, [("no_matching_knowledge", 2)]*2)
-        self.assertFalse(self.actions.published)
+            self.assertEqual(result.answer_kind, "clarify")
+        self.assertFalse(self.actions.requests)
 
     async def test_unrelated_evidence(self):
         class Similar(MockRetrieval):
             async def search(self, query, scope):
                 return await super().search(QUESTION, scope)
         await self.ask("另一道题", retrieval=Similar())
-        self.assertEqual(self.actions.requests, [("insufficient_evidence", 2)])
+        self.assertEqual(self.actions.published[-1][0].answer_kind, "clarify")
 
     async def test_fabricated_citation_and_promise(self):
         class Faulty(MockModel):
-            async def draft(self, context, evidence):
+            async def draft(self, context, evidence, previous=""):
                 return AnswerDraft(text="老师马上回复", claims={"承诺": [self.citation]})
         model = Faulty()
         for model.citation in ("invented", "demo-math-discriminant"):
@@ -76,18 +75,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def fail(*args):
             raise ProviderUnavailable()
         self.actions.create_teacher_handoff = fail
-        result = await self.ask("未知题")
+        result = await self.ask("转老师")
         self.assertEqual(result.status, "handoff_failed")
         self.assertIsNone(result.handoff_id)
 
     async def test_expired(self):
-        await self.ask(deadline=asyncio.get_running_loop().time()-1)
-        self.assertEqual(self.actions.requests, [("provider_unavailable", 0)])
+        result = await self.ask(deadline=asyncio.get_running_loop().time()-1)
+        self.assertEqual(result.status, "failed")
+        self.assertFalse(self.actions.requests)
 
     async def test_cancel_during_draft(self):
         entered = asyncio.Event()
         class Slow(MockModel):
-            async def draft(self, context, evidence):
+            async def draft(self, context, evidence, previous=""):
                 entered.set()
                 await asyncio.Event().wait()
             async def cancel(self, generation_id):

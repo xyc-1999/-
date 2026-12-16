@@ -21,7 +21,7 @@ Pop-Location
 | --- | --- | --- |
 | 会话与教师答疑 | [smoke_backend.py](../prototype/api/tests/smoke_backend.py) | 生成状态、消息和教师回复 |
 | 账号注册 | [smoke_registration.py](../prototype/api/tests/smoke_registration.py) | 邀请码、教师审核和用户管理 |
-| 模型调用 | [smoke_siliconflow.py](../prototype/api/tests/smoke_siliconflow.py) | 模型配置和响应 |
+| 模型调用 | [smoke_siliconflow.py](../prototype/api/tests/smoke_siliconflow.py) | 真实模型、模拟检索、内存转接，覆盖六个固定样例 |
 | 教材导入 | [smoke_knowledge.py](../prototype/api/tests/smoke_knowledge.py) | 发布前后检索、下架和恢复 |
 
 若页面提示答题服务暂时不可用，先在管理端查看该任务最后执行的节点，再检查对应进程日志。分类失败时可能还没有检索教材，检索成功时也可能在复核阶段失败。详见[节点排查指南](agent-policy-implementation.md)。

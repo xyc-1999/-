@@ -43,10 +43,13 @@ def run():
         pending=ask()
         for _ in range(80):
             current=check(s.get("generations/"+pending["generation_id"]))
-            if current["status"]=="handed_off": break
+            if current["status"]=="failed": break
             time.sleep(.6)
-        assert current["status"]=="handed_off"
-        h="handoffs/"+current["handoff_id"]
+        assert current["status"]=="failed"
+        assert not current["handoff_id"]
+        compose("start","redis")
+        manual=check(s.post(path+"/handoffs",headers={"Idempotency-Key":uuid.uuid4().hex}))
+        h="handoffs/"+manual["id"]
         with ThreadPoolExecutor(max_workers=2) as pool:
             responses=list(pool.map(lambda t:t.post(h+"/claim"),teachers))
         assert sorted(r.status_code for r in responses) in ([200,404],[200,409])

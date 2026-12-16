@@ -111,7 +111,7 @@ class Actions:
                     await divert(c, j, s, "insufficient_evidence")
                     return
             if j["remaining"] <= 0:
-                await divert(c, j, s, "provider_unavailable")
+                await fail_job(c, j, s, "task_timeout")
                 return
             await finish(c, j, s, "completed")
             await execute(
@@ -172,15 +172,39 @@ async def divert(c, j, s, reason, attempts=0, evidence=()):
             **ids(j), reason_code=reason, handoff_id=h["id"], handoff_status=h["status"]
         ),
     )
-    if reason == "provider_unavailable":
-        await execute(
-            c,
-            "INSERT IGNORE INTO dead_jobs(job_id,reason,attempt) VALUES(:j,:r,:n)",
-            j=j["id"],
-            r=reason,
-            n=j["attempt"],
-        )
     return h
+
+
+async def fail_job(c, j, s, reason):
+    await finish(c, j, s, "failed", reason)
+    notice = "答疑服务暂时不可用，请重新尝试或主动转接教师。"
+    if reason == "handoff_failed":
+        notice = "转接未确认，请刷新后查看状态。"
+    await execute(c, "UPDATE messages SET content=:t WHERE id=:m",
+                  t=notice, m=j["assistant_message_id"])
+    await event(c, s["owner_id"], "generation.failed", dict(**ids(j), reason_code=reason))
+    await execute(c, "INSERT IGNORE INTO dead_jobs(job_id,reason,attempt) VALUES(:j,:r,:n)",
+                  j=j["id"], r=reason, n=j["attempt"])
+
+
+async def load_conversation(c, job):
+    # 重试时以原问题为界，不能引用其后才出现的消息。
+    recent = await rows(c, """
+        SELECT m.role,m.content FROM messages m JOIN messages q ON q.id=:question
+        WHERE m.session_id=:session AND m.revision=:revision AND m.seq<q.seq
+          AND m.status='completed' AND m.role IN ('user','assistant','teacher')
+          AND m.content<>'' ORDER BY m.seq DESC LIMIT :window_size""",
+        question=job["user_message_id"], session=job["session_id"], revision=job["revision"],
+        window_size=max(0, min(40, int(env.get("MEMORY_WINDOW_MESSAGES", 20)))))
+    remaining = 8000
+    result = []
+    for row in recent:
+        text = row["content"][:min(remaining, 2000)]
+        result.append((row["role"], text))
+        remaining -= len(text)
+        if not remaining:
+            break
+    return tuple(reversed(result))
 
 
 async def process(entry):
@@ -190,7 +214,7 @@ async def process(entry):
         if not j or j["version"] != int(entry["version"]) or j["state"] != "ready":
             return
         if j["remaining"] <= 0 or j["overdue"] and not j["attempt"]:
-            await divert(c, j, s, "provider_unavailable")
+            await fail_job(c, j, s, "task_timeout")
             return
         token = uid()
         await execute(
@@ -207,13 +231,7 @@ async def process(entry):
         )
         for kind in ("generation.started", "agent.status"):
             await event(c, s["owner_id"], kind, dict(**ids(j), stage="understand"))
-        history = await rows(
-            c,
-            "SELECT content FROM messages WHERE session_id=:s AND revision=:r AND role='user' AND id!=:m ORDER BY seq DESC LIMIT 12",
-            s=s["id"],
-            r=s["revision"],
-            m=j["user_message_id"],
-        )
+        conversation = await load_conversation(c, j)
         ctx = DialogueContext(
             s["id"],
             s["revision"],
@@ -225,8 +243,9 @@ async def process(entry):
                 float(j["remaining"]), int(env.get("GENERATION_TIMEOUT_SECONDS", 60))
             ),
             token,
-            tuple(h["content"] for h in reversed(history)),
-            s["clarifications"],
+            history=tuple(text for role, text in conversation if role == "user"),
+            conversation=conversation,
+            clarification_count=s["clarifications"],
         )
 
     async def renew():
@@ -248,16 +267,21 @@ async def process(entry):
     heartbeat = asyncio.create_task(renew())
     try:
         model = create_model(env)
-        await CourseAgent(
+        actions = Actions(jid)
+        result = await CourseAgent(
             model,
             MilvusRetrieval(model) if env.get("RETRIEVAL_PROVIDER") == "milvus" else MockRetrieval(),
-            Actions(jid),
+            actions,
             int(env.get("MAX_RETRIEVAL_ATTEMPTS", 2)),
             int(env.get("MAX_CLARIFICATION_ROUNDS", 2)),
             general_enabled=env.get("AGENT_GENERAL_ANSWER_ENABLED", "true").lower() == "true",
             corrections=max(0,min(1,int(env.get("AGENT_MAX_CORRECTION_ATTEMPTS", 1)))),
             trace=trace,
         ).run(ctx)
+        if result.status in ("failed", "handoff_failed"):
+            async with engine.begin() as c:
+                j, s = await actions.current(c, ctx)
+                await fail_job(c, j, s, "provider_unavailable" if result.status == "failed" else result.status)
     except StaleJob:
         pass
     finally:
@@ -356,9 +380,9 @@ async def reconcile():
                 or j["state"] == "ready"
                 and not j["attempt"]
                 and j["overdue"]
-                or j["attempt"] >= max_attempts
+                or (j["attempt"] >= max_attempts and not j["leased"])
             ):
-                await divert(c, j, s, "provider_unavailable")
+                await fail_job(c, j, s, "task_timeout")
             elif j["state"] == "running":
                 result = await execute(
                     c,

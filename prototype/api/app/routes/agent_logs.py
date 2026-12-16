@@ -23,6 +23,15 @@ async def recent(generation_id: str = Query("", max_length=32),
     return {"items":items[:20],"next":items[19]["cursor_id"] if len(items)>20 else None}
 
 
+@router.get("/outcomes/summary")
+async def outcomes():
+    async with engine.connect() as c:
+        items = await rows(c, """SELECT status,reason_code,COUNT(*) AS total FROM generations
+            WHERE status IN ('handed_off','failed') GROUP BY status,reason_code
+            ORDER BY status,total DESC""")
+    return {"items": items}
+
+
 @router.get("/{generation_id}")
 async def detail(generation_id: str):
     async with engine.connect() as c:

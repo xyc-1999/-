@@ -1,10 +1,8 @@
 """答疑节点及分支判断。"""
 import re
 
-from pydantic import ValidationError
-
 from ..providers.retrieval import RetrievalProvider
-from .policy import classify, decide_answer_strategy
+from .policy import classify, decide_answer_strategy, requests_teacher, MATERIAL, dependency
 from .verifier import can_publish
 from .state import AgentDecision, AgentState, AnswerDraft, GeneralDraft, PublicResult
 from .tools import (
@@ -14,11 +12,11 @@ from .tools import (
 
 
 def pure_greeting(question: str) -> bool:
-    return question.strip().rstrip("！!。 .").lower() in {"你好", "您好", "嗨", "hello", "hi"}
+    return question.strip().rstrip("！!。 .").lower() in {"你好", "您好", "嗨", "hello", "hi", "谢谢", "谢谢老师", "感谢"}
 
 
 UNSUPPORTED = re.compile(
-    r"教材|课本|第[一二三四五六七八九十百\d]+页|参考来源|来源[:：]|https?://|"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f]|教材|课本|第[一二三四五六七八九十百\d]+页|参考来源|来源[:：]|https?://|"
     r"转交|转接|老师会|教师会|承诺|一定会|我保证|不确定|无法回答|无法确定"
 )
 
@@ -27,7 +25,7 @@ class AgentNodes:
     def __init__(self, model: ModelProvider, retrieval: RetrievalProvider, actions: DomainActions,
                  max_retrieval_attempts: int = 2, max_clarification_rounds: int = 2, general_enabled=True, corrections=1):
         self.general_enabled = general_enabled
-        self.corrections = corrections
+        self.corrections = max(0, min(1, corrections))
         self.model = model
         self.retrieval = retrieval
         self.actions = actions
@@ -37,10 +35,9 @@ class AgentNodes:
     async def understand(self, state: AgentState):
         ctx = state["context"]
         q = re.sub(r"\s+", "", ctx.question)
-        declined = re.search(r"不想|不要|不必|不用|别转|无需|不需要", q)
         if pure_greeting(q):
             return {"decision": AgentDecision(intent="greeting")}
-        if not declined and re.fullmatch(r"(?:请|麻烦|能否|可以|帮我|我要|我想|直接)*(?:转(?:接|交|给|到)?(?:人工|老师|教师)|找老师|人工答疑)(?:答疑|解答|回复|吗|吧|谢谢|[。！？!?])*", q):
+        if requests_teacher(q) and re.fullmatch(r"(?:请|麻烦|能否|可以|帮我|我要|我想|直接)*(?:转(?:接|交|给|到)?(?:数学|英语|语文|物理|化学|生物|历史|地理|政治)?(?:人工|老师|教师)|找老师|人工答疑)(?:答疑|解答|回复|吗|吧|谢谢|[。！？!?])*", q):
             return {"reason": "student_requested"}
         if re.search(r"我校|本校|我们学校|我们班|本班|学校|班级", q) and re.search(
             r"放学|课表|开学|放假|调课|停课|校规|考试安排|通知", q
@@ -59,15 +56,14 @@ class AgentNodes:
             return {"strategy": "handoff"}
         ctx = state["context"]
         decision = classify(ctx, state["decision"])
-        if decision.question_type == "school" or re.search(r"我的.*(分数|成绩|排名|考号)", ctx.question):
+        if (re.search(r"我的.*(分数|成绩|排名|考号)|我们班的作业", ctx.question)
+                or (decision.question_type == "school" and re.search(r"校|班|通知|考试|课表|放假|作业|成绩", ctx.question))
+        ) and not re.search(r"翻译|造句|用英语", ctx.question):
             return {"reason": "school_information"}
-        declined = re.search(r"不想|不要|不必|不用|别转|无需|不需要", ctx.question)
+        if decision.intent == "greeting" and not pure_greeting(ctx.question):
+            decision = decision.model_copy(update={"intent": "clarify"})
         if decision.intent == "teacher":
-            if not declined:
-                return {"reason": "student_requested"}
-            decision = AgentDecision(intent="clarify")
-        if decision.intent == "unable":
-            return {"decision": decision, "reason": "model_unable_to_answer"}
+            return {"decision": decision, "reason": "student_requested"}
         if decision.intent == "clarify" and ctx.clarification_count >= self.max_clarifications:
             return {"decision": decision, "reason": "clarification_exhausted"}
         return {"decision": decision}
@@ -85,6 +81,21 @@ class AgentNodes:
         prompt = "请补充题干和已知条件。如需按教材讲解，请附上相关原文。"
         if state.get("strategy") == "clarify":
             prompt = "请说明你想了解的知识点，或补充需要参考的资料。"
+        ctx = state["context"]
+        decision = state["decision"]
+        if decision.knowledge_dependency == "required" or MATERIAL.search(dependency(ctx)) or decision.question_type in ("textbook", "document"):
+            prompt = ("请补充指定教材的书名、版本和页码，或贴出相关原文。" if not ctx.clarification_count
+                      else "请贴出要讲解的原文或完整例题，以便核对。")
+        elif decision.question_type == "translation":
+            prompt = "请提供要翻译的完整句子和目标语言。"
+        elif decision.question_type in ("equation", "calculation", "proof"):
+            prompt = "请补充完整的式子、已知条件和要求解或证明的内容。"
+        missing = " ".join(decision.missing_conditions + state.get("issues", []))
+        if not MATERIAL.search(dependency(ctx)):
+            for term in ("半径", "直径", "底边", "速度", "时间", "距离", "图形", "方程", "单位", "目标语言"):
+                if term in missing:
+                    prompt = f"请补充题目中的{term}信息。"
+                    break
         return {"result": PublicResult("completed", prompt, answer_kind="clarify"),
                 "clarification_count": state["context"].clarification_count + 1}
 
@@ -92,9 +103,17 @@ class AgentNodes:
         decision = state["decision"]
         ctx = state["context"]
         query = state["rewrite"] if state["attempts"] else decision.query
-        approved = await search_course_knowledge(
-            self.retrieval, query.strip() or ctx.question, ctx.subject_scope,
-        )
+        try:
+            approved = await search_course_knowledge(
+                self.retrieval, query.strip() or ctx.question, ctx.subject_scope,
+            )
+        except ProviderUnavailable:
+            if not state.get("evidence") and decision.knowledge_dependency == "independent" and (
+                decide_answer_strategy(ctx, decision, "no_matching_knowledge", self.general_enabled) == "general"
+            ):
+                return {"verdict": "retrieval_unavailable", "strategy": "general",
+                        "reason": "retrieval_unavailable"}
+            raise
         # 两轮交替选取高排名资料，去重后限制审核上下文。
         previous = state.get("evidence", ())
         ranked = {}
@@ -107,10 +126,15 @@ class AgentNodes:
 
     async def assess_evidence(self, state: AgentState):
         evidence = state["evidence"]
-        verdict = await self.retrieval.assess(state["context"], evidence) if evidence else "no_matching_knowledge"
+        ctx = state["context"]
+        pages = re.findall(r"第\s*(\d{1,5})\s*页", ctx.question)
+        if pages:
+            evidence = tuple(e for e in evidence if e.page is not None and any(
+                e.page <= int(page) <= (e.end_page or e.page) for page in pages))
+        verdict = await self.retrieval.assess(ctx, evidence) if evidence else "no_matching_knowledge"
         if verdict not in {"pass", "no_matching_knowledge", "insufficient_evidence", "irrelevant", "conflicting_evidence"}:
             raise ProviderUnavailable()
-        return {"verdict": verdict, "reason": "" if verdict == "pass" else verdict}
+        return {"evidence": evidence, "verdict": verdict, "reason": "" if verdict == "pass" else verdict}
 
     def after_assessment(self, state: AgentState):
         if state["verdict"] not in ("pass", "conflicting_evidence") and state["attempts"] < self.max_attempts:
@@ -147,29 +171,49 @@ class AgentNodes:
         draft = state["general_draft"]
         review = False if UNSUPPORTED.search(draft.text) else await self.model.verify_general(state["context"], draft)
         if can_publish(review):
-            return {"result": PublicResult("completed", draft.text, answer_kind="general"), "reason": ""}
-        return {"reason": "answer_verification_failed", "issues": getattr(review, "issues", []) or ["请检查来源、承诺和答案正确性"]}
+            return {"result": PublicResult("completed", draft.text, answer_kind="general"),
+                    "review_action": "PASS", "reason": ""}
+        return self.rejected(state, review)
 
-    def after_general(self, state: AgentState):
-        if "result" in state:
+    def rejected(self, state, review):
+        action = getattr(review, "action", "REVISE")
+        if action == "PASS":  # 审核标记与明细矛盾，禁止发布
+            action = "REVISE"
+        reason = "answer_verification_failed"
+        if action == "CLARIFY":
+            if state["context"].clarification_count >= self.max_clarifications:
+                action, reason = "HANDOFF", "clarification_exhausted"
+            else:
+                reason = ""
+        return {"review_action": action, "verified": False, "reason": reason,
+                "issues": getattr(review, "issues", []) or ["请检查来源、承诺和答案正确性"]}
+
+    def after_review(self, state):
+        action = state["review_action"]
+        if action == "PASS":
             return "publish"
-        return "draft_general" if state["drafts"] <= self.corrections else "handoff"
+        if action == "CLARIFY":
+            return "clarify"
+        if action == "REVISE" and state["drafts"] <= self.corrections:
+            return "draft_general" if state["strategy"] == "general" else "draft_answer"
+        return "handoff"
 
     async def draft_answer(self, state: AgentState):
-        try:
-            draft = AnswerDraft.model_validate(await self.model.draft(state["context"], state["evidence"]))
-        except ValidationError:
-            return {"reason": "answer_verification_failed"}
-        return {"draft": draft}
+        previous = state.get("draft")
+        feedback = previous.text + "\n审核意见：" + "，".join(state["issues"]) if previous else ""
+        draft = await self.model.draft(state["context"], state["evidence"], feedback)
+        return {"draft": AnswerDraft.model_validate(draft), "drafts": state.get("drafts", 0) + 1}
 
     async def verify_answer(self, state: AgentState):
-        if "draft" not in state:
-            return {"verified": False, "reason": "answer_verification_failed"}
         draft, evidence = state["draft"], state["evidence"]
         approved = {e.chunk_id for e in evidence}
         valid = all(claim.strip() and ids and set(ids) <= approved for claim, ids in draft.claims.items())
-        verified = bool(valid and await self.model.verify(draft, evidence) is True)
-        return {"verified": verified, "reason": "" if verified else "answer_verification_failed"}
+        if not valid or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]|承诺|保证|一定会|转交|转接|(?:老师|教师)(?:马上|稍后|会为你|将为你)|https?://", draft.text):
+            return self.rejected(state, False)
+        review = await self.model.verify(draft, evidence, context=state["context"])
+        if can_publish(review):
+            return {"verified": True, "review_action": "PASS", "reason": ""}
+        return self.rejected(state, review)
 
     async def publish(self, state: AgentState):
         ctx = state["context"]
@@ -180,7 +224,8 @@ class AgentNodes:
         elif "result" in state:
             result = state["result"]
         else:
-            result = PublicResult("completed", "你好，请问你想了解哪道题？", answer_kind="greeting")
+            reply = "不客气！" if ctx.question.strip().startswith(("谢", "感谢")) else "你好，请问你想了解哪道题？"
+            result = PublicResult("completed", reply, answer_kind="greeting")
         await self.actions.publish(ctx, result, state.get("clarification_count", 0))
         return {"result": result}
 

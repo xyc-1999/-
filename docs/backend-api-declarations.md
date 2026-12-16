@@ -13,4 +13,6 @@
 | 上传和发布教材 | POST /admin/knowledge/documents、POST /admin/knowledge/documents/{id}/publish | [admin.py](../prototype/api/app/routes/admin.py) |
 | 查询执行记录 | GET /admin/agent-logs、GET /admin/agent-logs/{generation_id} | [agent_logs.py](../prototype/api/app/routes/agent_logs.py) |
 
+管理员可用 GET /admin/agent-logs/outcomes/summary 查看按 status、reason_code 分组的 total。生成失败时返回 failed 和 notice，SSE 发送 generation.failed。失败或取消的历史消息包含 generation_id，可用于重试。
+
 登录后保留会话 Cookie，从 `GET /me` 获取 CSRF 令牌。受保护的写操作携带 `X-CSRF-Token`，要求幂等的请求还须携带 `Idempotency-Key`。调用示例见[前端客户端](../prototype/web/src/api/client.js)。

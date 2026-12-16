@@ -31,12 +31,12 @@ class CourseAgent:
         graph.add_edge("rewrite_query", "retrieve")
         graph.add_conditional_edges("decide_strategy", self._nodes.after_strategy)
         graph.add_edge("clarify", "publish")
-        graph.add_edge("retrieve", "assess_evidence")
+        graph.add_conditional_edges("retrieve", lambda s: "draft_general" if s.get("verdict") == "retrieval_unavailable" else "assess_evidence")
         graph.add_conditional_edges("assess_evidence", self._nodes.after_assessment)
         graph.add_edge("draft_answer", "verify_answer")
-        graph.add_conditional_edges("verify_answer", lambda s: "publish" if s["verified"] else "handoff")
+        graph.add_conditional_edges("verify_answer", self._nodes.after_review)
         graph.add_edge("draft_general", "verify_general")
-        graph.add_conditional_edges("verify_general", self._nodes.after_general)
+        graph.add_conditional_edges("verify_general", self._nodes.after_review)
         graph.add_edge("publish", END)
         graph.add_edge("handoff", END)
         self._graph = graph.compile()
@@ -61,8 +61,4 @@ class CourseAgent:
                 raise  # 由 Worker 在同一任务总预算内重排
             if isinstance(error, TimeoutError):
                 await self.model.cancel(context.generation_id)
-            state["reason"] = "provider_unavailable"
-            handoff = self._nodes.handoff
-            if self.trace:
-                handoff = self.trace.wrap("handoff", handoff)
-            return (await handoff(state))["result"]
+            return PublicResult("failed", "答疑服务暂时不可用，请重新尝试或主动转接教师。")

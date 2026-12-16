@@ -29,7 +29,7 @@ return true
 })
 md.renderer.rules.formula=(tokens,i)=>katex.renderToString(tokens[i].content,{trust:false,throwOnError:false,maxSize:10,maxExpand:500,displayMode:tokens[i].blockMath,output:'html'})
 const html=computed(()=>DOMPurify.sanitize(md.render(props.m.content||''),{USE_PROFILES:{html:true}}))
-const retry=computed(()=>sessionStorage['retry:'+props.m.id])
+const retry=computed(()=>props.m.generation_id||sessionStorage['retry:'+props.m.id])
 const rating=ref('')
 async function vote(value){
 let reason=''

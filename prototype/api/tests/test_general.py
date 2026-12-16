@@ -22,9 +22,12 @@ class GeneralTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_specific(self):
         for q in ("第 4 页讲什么", "我们班的作业是什么", "课本原文是什么"):
-            await self.ask(q, self.model)
-        await self.ask("那下一题呢", self.model, history=("课本第3页",))
-        self.assertEqual(self.actions.requests, [("no_matching_knowledge", 2)] * 4)
+            result = await self.ask(q, self.model)
+            if "班" not in q:
+                self.assertEqual(result.answer_kind, "clarify")
+        result = await self.ask("那下一题呢", self.model, history=("课本第3页",))
+        self.assertEqual(result.answer_kind, "clarify")
+        self.assertEqual(len(self.actions.requests), 1)
         self.model.draft_general.assert_not_awaited()
 
     async def test_missing_question(self):

@@ -24,7 +24,7 @@ async def snapshot(c, gid, user):
     return dict(
         g,
         answer=g["message"] if g["status"] == "completed" else None,
-        notice=handoff_notice(g["reason_code"]) if g["handoff_id"] else None,
+        notice=handoff_notice(g["reason_code"]) if g["handoff_id"] else (g["message"] if g["status"] == "failed" else None),
     )
 
 

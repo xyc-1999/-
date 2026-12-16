@@ -15,10 +15,10 @@ class MockModel:
             question = QUESTION
         return AgentDecision(intent="course", knowledge_dependency="required", query=question, alternate_query=question + " 示例资料")
 
-    async def draft(self, context, evidence):
+    async def draft(self, context, evidence, previous=""):
         return AnswerDraft(text=SAMPLE.text, claims={SAMPLE.text: [SAMPLE.chunk_id]})
 
-    async def verify(self, draft, evidence):
+    async def verify(self, draft, evidence, *, context):
         return SAMPLE in evidence and draft.text == SAMPLE.text and draft.claims == {SAMPLE.text: [SAMPLE.chunk_id]}
 
     async def draft_general(self, context, previous):

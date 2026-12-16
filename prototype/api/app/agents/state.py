@@ -16,6 +16,7 @@ class DialogueContext:
     execution_token: str
     history: tuple[str, ...] = ()
     clarification_count: int = 0  # 同一未解决问题，由调用方恢复
+    conversation: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,9 @@ class Evidence:
 class AgentDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     intent: Literal["course", "greeting", "clarify", "unable", "teacher"]
+    can_answer_independently: bool | None = None
+    suggested_action: Literal["retrieve", "general_answer", "clarify", "handoff", "greeting"] | None = None
+    reason: str = Field(default="", max_length=240)
     general: bool = False  # 兼容已有适配器
     question_type: Literal["definition", "explanation", "formula", "calculation", "equation",
                            "proof", "translation", "grammar", "comparison", "textbook", "document",
@@ -62,7 +66,7 @@ class AnswerDraft(BaseModel):
 
 @dataclass(frozen=True)
 class PublicResult:
-    status: Literal["completed", "handed_off", "handoff_failed"]
+    status: Literal["completed", "handed_off", "handoff_failed", "failed"]
     message: str
     evidence: tuple[Evidence, ...] = ()
     handoff_id: str | None = None
@@ -82,6 +86,7 @@ class AgentState(TypedDict, total=False):
     draft: AnswerDraft
     general_draft: GeneralDraft
     drafts: int
+    review_action: str
     verified: bool
     reason: str
     result: PublicResult
