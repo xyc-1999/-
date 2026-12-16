@@ -1,6 +1,6 @@
 # 教材知识库使用说明
 
-切换至管理员，打开管理工作台的「教材知识库」。选择学科，输入书名、年级、教材版本，上传有权使用的文件。支持 UTF-8 TXT、Markdown 和带文字层的 PDF，单文件上限 20 MB。PDF 用本地 MinerU 解析。正文分片和检索词会提交给硅基流动嵌入接口，问答时会向模型发送相关片段。
+使用管理员账号登录，打开管理工作台的「教材知识库」。选择学科，输入书名、年级、教材版本，上传有权使用的文件。支持 UTF-8 TXT、Markdown 和带文字层的 PDF，单文件上限 20 MB。PDF 用本地 MinerU 解析。正文分片和检索词会提交给硅基流动嵌入接口，问答时会向模型发送相关片段。
 
 等状态变为「待审核」，点「预览」，对照原书核对章节、页码、公式和跨页例题。确认后点「审核发布」。学生选择同一学科即可提问。未发布的教材不会被引用。可独立求解的问题允许通用复核，指定资料缺失时澄清或转教师。已发送的历史引用保留当时的来源快照。
 
@@ -8,16 +8,9 @@
 
 ## 本地启动
 
-在项目根目录用 WSL 的 Docker Engine 执行。已有 Milvus 容器的 Compose 项目名为 edu-rag-milvus。先启动该服务，应用使用其名为 milvus 的外部网络。
+先按[部署指南](backend-deployment.md)启动 Milvus 和应用服务。
 
-~~~sh
-docker compose -p edu-rag-milvus -f deploy/milvus/compose.yaml up -d
-docker compose up -d --build
-docker compose ps
-docker compose logs --tail 30 kb-worker
-~~~
-
-实际运行配置为 MODEL_PROVIDER=openai_compatible、RETRIEVAL_PROVIDER=milvus、EMBEDDING_PROVIDER=openai_compatible。使用 .env 的硅基流动配置。Milvus 地址在容器内由 Compose 覆盖。首次启动 KB Worker 创建数据库和集合。集合描述保存构建配置哈希，切换嵌入模型、维度或分片规则时需要新集合，重新入库和审核。当前尚无跨集合自动迁移工具。
+启用真实教材检索时设置 MODEL_PROVIDER=openai_compatible、RETRIEVAL_PROVIDER=milvus、EMBEDDING_PROVIDER=openai_compatible。使用 .env 的硅基流动配置。Milvus 地址在容器内由 Compose 覆盖。首次启动 KB Worker 创建数据库和集合。集合描述保存构建配置哈希，切换嵌入模型、维度或分片规则时需要新集合，重新入库和审核。当前尚无跨集合自动迁移工具。
 
 ## 接口与存储
 

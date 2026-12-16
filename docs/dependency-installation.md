@@ -1,6 +1,4 @@
-# 智能问答原型依赖安装说明
-
-依据 [技术设计 v0.4](intelligent-qa-technical-design.md)，为新方案声明 Python 依赖：Vue 3 + JavaScript、FastAPI、LangGraph、MySQL、Redis Streams、Milvus。
+# 知问学堂依赖安装
 
 环境变量模板见根目录 [.env.example](../.env.example)，硅基流动设置见[环境变量与接入说明](environment-configuration.md)。
 
@@ -43,16 +41,14 @@ mineru-kit parse --help
 
 ## 4. Python 清单以外的安装项
 
-MySQL、Redis 和 Milvus 是独立服务；`aiomysql`、`redis`、`pymilvus` 只是连接它们的 Python 客户端。建议按技术文档通过 Docker Compose 部署 MySQL 与 Redis，真实向量集成时再启用 Milvus Standalone 及其官方配套服务。安装 `requirements.txt` 不会启动任何数据库。
-
-Milvus SDK 当前声明为 `pymilvus==3.0.4`，这不要求服务端补丁号也必须是 `3.0.4`。部署时应按 [官方 SDK 安装与兼容说明](https://milvus.io/docs/install-pymilvus.md) 选择匹配服务端，记录准确镜像版本并完成连接、集合创建、写入、索引加载、检索和过滤测试。首期不用 `milvus-lite`，也不默认安装本地嵌入模型的 Torch / sentence-transformers。
+MySQL、Redis 和 Milvus 是独立服务。安装 Python 客户端后还需按[部署指南](backend-deployment.md)启动两组 Compose 服务。
 
 ## 5. 前端依赖
 
 已有 Vue 3 + JavaScript 工程。依赖见 [package.json](../prototype/web/package.json)，确切版本见 [package-lock.json](../prototype/web/package-lock.json)。锁文件中 Vite 的 Node.js 要求为 `^20.19.0 || >=22.12.0`，本机此前使用 Node.js 24。
 
 ```powershell
-Set-Location D:\PythonProject\edu_rag\prototype\web
+Set-Location prototype/web
 node --version
 npm.cmd ci
 npm.cmd run build

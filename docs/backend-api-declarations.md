@@ -1,40 +1,16 @@
-# 后端 API 声明交付记录
+# 知问学堂后端接口索引
 
-> 本文保留 API 声明阶段的历史记录。下文中的 501、未建立订阅和待确认字段仅适用于当时版本。当前后端已实现业务路由和 SSE，回答模式为 `normal` 与 `stream`。联调请看[部署说明](backend-deployment.md)和[运行中服务的接口文档](http://127.0.0.1:8901/docs)。下方 8900 端口仅用于直接运行 Uvicorn，需要单独配置可访问的数据库与 Redis，并启动后台任务进程。
+接口统一使用 `/api/v1` 前缀。启动服务后打开[交互文档](http://127.0.0.1:8901/docs)查看请求参数。路由由 [main.py](../prototype/api/app/main.py) 注册，下面列出常用入口。
 
-本次按技术设计 v0.4 第 10 章声明 32 个首期操作及 4 个知识库预留操作。接口明细见 [OpenAPI 契约](../prototype/api/app/openapi.json)。FastAPI 在 routes 目录按资源显式注册路由，前端与后端可以共用同一份定义。
+| 操作 | 方法与路径 | 实现 |
+| --- | --- | --- |
+| 登录、当前用户、退出 | POST /auth/sign-in、GET /me、POST /auth/sign-out | [identity.py](../prototype/api/app/routes/identity.py) |
+| 注册、资料与账号管理 | POST /auth/register/{role}、GET /me/profile、GET /admin/users | [users.py](../prototype/api/app/routes/users.py) |
+| 创建会话、提问、查看历史 | POST /sessions、POST /sessions/{id}/generations、GET /sessions/{id}/messages | [sessions.py](../prototype/api/app/routes/sessions.py) |
+| 查询、停止、重试 | GET /generations/{id}、POST /generations/{id}/cancel、POST /generations/{id}/retry | [generations.py](../prototype/api/app/routes/generations.py) |
+| 接收消息事件 | GET /events | [events.py](../prototype/api/app/routes/events.py) |
+| 查看、领取、回复、解决 | GET /handoffs、POST /handoffs/{id}/claim、POST /handoffs/{id}/replies、POST /handoffs/{id}/resolve | [handoffs.py](../prototype/api/app/routes/handoffs.py) |
+| 上传和发布教材 | POST /admin/knowledge/documents、POST /admin/knowledge/documents/{id}/publish | [admin.py](../prototype/api/app/routes/admin.py) |
+| 查询执行记录 | GET /admin/agent-logs、GET /admin/agent-logs/{generation_id} | [agent_logs.py](../prototype/api/app/routes/agent_logs.py) |
 
-## 启动与查看
-
-在项目根目录运行以下命令，然后访问 http://127.0.0.1:8900/docs 。
-
-```powershell
-conda activate edu_rag
-python -m uvicorn app.main:app --app-dir prototype/api --port 8900
-```
-
-## 问题与处理过程
-
-| 问题 | 处理依据与结果 |
-| --- | --- |
-| 第 10.2 节有一行对应多个操作 | 分别注册学科创建与修改、存活与就绪检查，补入清单下方四个知识库扩展操作。 |
-| 文档仅给出部分请求字段与成功码 | 采用第 10.3、10.5 节的请求示例；只给出用途的资源保留开放结构。未指定精确成功码时用 OpenAPI 的 2XX 范围表示。普通回复模式的字面值、教师回复服务端时间字段名和部分管理表单字段待确认。 |
-| 提问的响应随模式变化 | 流式请求和普通模式超时等待返回 202；普通完成或成功转教师返回 200。任务查询保留原文转教师示例，包括空答案与通知。 |
-| SSE 重连可能被误认为再次提问 | 依第 10.4 节单独声明 GET、事件流媒体类型和两个游标入口。Last-Event-ID 优先于 after。 |
-| 定义接口时可能误显示业务成功 | 各路由共享 501 占位响应，使用第 10.1 节统一错误结构。NOT_IMPLEMENTED 是声明阶段约定。鉴权、幂等处理、消息发布、模型调用和数据读写由后续业务实现。 |
-| 首次写入命令超过 Windows 命令行长度 | 将文件分别准备好再复制到项目，避免通过一条命令携带整份契约。 |
-
-## 核对范围
-
-按文档中的 HTTP 方法和路径核对清单，通过本地 ASGI 请求检查文档入口及各接口的 501 响应。此时可评审接口和示例；业务流程验收需等对应模块实现。
-
-
-## 接口代码续编
-
-前一版按 OpenAPI 路径循环注册同一个函数，因此缺失幂等头或提问内容为空白时也会得到 501。此次把各操作声明为独立 FastAPI 路由，并把第 10.3、10.5 节中字段已确定的提问和教师回复定义成请求模型。HTTP 层可以校验请求体、路径、分页参数和必需的幂等头。重复请求的业务判定仍由后续模块实现。
-
-按第 10.1 节，参数错误返回统一的 422 错误结构。VALIDATION_ERROR 是本次接口层采用的错误码，响应不回显学生原文。合法请求继续返回 501。对尚待确认的 JSON 对象保留开放字段，普通模式名称保留待确认。
-
-按第 10.4 节补录订阅的媒体类型、缓存响应头、事件名及原文帧示例，供前端评审。此阶段不建立真实订阅。
-
-启动验证首次发现 sign-in 和 log-exports 等路径中的连字符不能用于 Python 函数名。仅将函数名规范为下划线，HTTP 路径和既有 operationId 保持原契约。
+登录后保留会话 Cookie，从 `GET /me` 获取 CSRF 令牌。受保护的写操作携带 `X-CSRF-Token`，要求幂等的请求还须携带 `Idempotency-Key`。调用示例见[前端客户端](../prototype/web/src/api/client.js)。
