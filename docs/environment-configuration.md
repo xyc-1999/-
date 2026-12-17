@@ -28,6 +28,6 @@
 
 ## 连续问答与生成时间
 
-MEMORY_WINDOW_MESSAGES 默认取最近 20 条已完成的师生及 AI 消息，范围 0 到 40。每条最多 2000 字符，共 8000 字符，优先保留近期内容。设置为 0 可关闭历史传入。
+`MEMORY_WINDOW_MESSAGES` 默认取最近 20 条已完成的师生及 AI 消息，范围 0 到 40。总字符预算由 `MEMORY_MAX_CHARS`（默认 8000）控制，单条上限由 `MEMORY_PER_MESSAGE_CHARS`（默认 2000）控制。超出单条上限时保留首尾（约 60% 开头与 40% 结尾，确保最终结论和验算不丢失）；超出总预算时整条淘汰更早的消息，避免留下残缺片段。设置为 0 可关闭历史传入。
 
-MODEL_DRAFT_TIMEOUT_SECONDS 默认 38 秒，生成正文的读取超时取该值与 MODEL_REQUEST_TIMEOUT_SECONDS 中较大者。单次草稿最多 1200 个输出 token，若 LLM_MAX_TOKENS 更小则使用较小值。生成、重试和复核仍受任务截止时间约束。
+`MODEL_DRAFT_TIMEOUT_SECONDS` 默认 38 秒，生成正文的读取超时取该值与 `MODEL_REQUEST_TIMEOUT_SECONDS` 中较大者。单次草稿输出上限由 `LLM_DRAFT_MAX_TOKENS` 控制（默认 2400，不超过 `LLM_MAX_TOKENS`），分类、评估与复核请求上限为 `min(LLM_MAX_TOKENS, 640)`。生成、重试和复核仍受任务截止时间约束。

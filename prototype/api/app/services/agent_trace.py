@@ -29,6 +29,8 @@ class Trace:
                 d = out["decision"]
                 details.update(relation=d.relation, intent=d.intent, kind=d.question_type, dependency=d.knowledge_dependency,
                                independent=d.can_answer_independently, suggested=d.suggested_action)
+                if d.standalone_question:
+                    details["standalone"] = d.standalone_question[:120]
             if "evidence" in out:
                 details["chunks"] = [e.chunk_id for e in out["evidence"]]
             if "result" in out:

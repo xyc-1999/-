@@ -29,6 +29,6 @@
 | 指定教材后继续要求举例 | 缺少来源时保留资料限制 |
 | 第六条候选才命中第32页 | 正确页码片段进入审核 |
 
-在 prototype/api 执行 python -B -m unittest discover -s tests，52 项通过。新增用例见[路由测试](../prototype/api/tests/test_routing.py)。在 prototype/web 执行 npm run build 构建通过。
+在 prototype/api 执行 `python -m unittest discover -s tests`，共 64 项通过（含[路由测试](../prototype/api/tests/test_routing.py)与[上下文与格式测试](../prototype/api/tests/test_context_and_format.py)）。在 prototype/web 执行 npm run build 构建通过。
 
 离线测试模拟了模型输出和检索候选，覆盖路由、上下文及复核输入。表中具体回答是人工验收参考。化学守恒等要求由提示词引导，尚无独立计算器验证。复杂换题依赖模型识别，未引入长期记忆或单独的问题表。

@@ -196,14 +196,26 @@ async def load_conversation(c, job):
           AND m.content<>'' ORDER BY m.seq DESC LIMIT :window_size""",
         question=job["user_message_id"], session=job["session_id"], revision=job["revision"],
         window_size=max(0, min(40, int(env.get("MEMORY_WINDOW_MESSAGES", 20)))))
-    remaining = 8000
+    budget = max(500, int(env.get("MEMORY_MAX_CHARS", 8000)))
+    per_message = max(200, int(env.get("MEMORY_PER_MESSAGE_CHARS", 2000)))
+    remaining = budget
     result = []
     for row in recent:
-        text = row["content"][:min(remaining, 2000)]
+        text = row["content"]
+        if len(text) > per_message:
+            # 单条超长消息保留首尾，避免理科解答的最终结论和验算被截断。
+            head = per_message * 3 // 5
+            tail = per_message - head - 3
+            text = text[:head].rstrip() + "\n…\n" + text[-tail:].lstrip()
+        if len(text) > remaining:
+            if not result:
+                head = remaining * 3 // 5
+                tail = remaining - head - 3
+                text = text[:head].rstrip() + "\n…\n" + text[-tail:].lstrip() if tail > 20 else text[-remaining:]
+                result.append((row["role"], text))
+            break
         result.append((row["role"], text))
         remaining -= len(text)
-        if not remaining:
-            break
     return tuple(reversed(result))
 
 

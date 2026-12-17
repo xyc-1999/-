@@ -3,7 +3,7 @@ import re
 from dataclasses import replace
 
 from ..providers.retrieval import RetrievalProvider
-from .policy import follow_up, classify, decide_answer_strategy, requests_teacher, MATERIAL, dependency
+from .policy import follow_up, has_followup_cue, classify, decide_answer_strategy, requests_teacher, MATERIAL, dependency
 from .verifier import can_publish
 from .state import AgentDecision, AgentState, AnswerDraft, GeneralDraft, PublicResult
 from .tools import (
@@ -17,8 +17,9 @@ def pure_greeting(question: str) -> bool:
 
 
 UNSUPPORTED = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f]|教材|课本|第[一二三四五六七八九十百\d]+页|参考来源|来源[:：]|https?://|"
-    r"转交|转接|老师会|教师会|承诺|一定会|我保证|不确定|无法回答|无法确定"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f]|(?:教材|课本)第|(?:根据|参考|按照|参见|详见|来自|出自)(?:教材|课本|课文)|"
+    r"第[一二三四五六七八九十百\d]+页|参考来源|来源[:：]|https?://|"
+    r"转交|转接|老师会|教师会|承诺|一定会|我保证|(?<!的)不确定(?!事件|性|因素|现象)|无法回答|无法确定"
 )
 
 
@@ -50,8 +51,15 @@ class AgentNodes:
             decision = AgentDecision(intent="clarify")
         else:
             decision = AgentDecision.model_validate(await self.model.understand(ctx))
-        if decision.relation == "new" and not follow_up(ctx.question):
-            ctx = replace(ctx, history=(), conversation=(), clarification_count=0)
+        if decision.relation == "new":
+            if has_followup_cue(ctx.question) and (ctx.history or ctx.conversation):
+                # 防止模型把带明显追问/指代线索的话误判为独立新题而误清上下文。
+                decision = decision.model_copy(update={"relation": "follow_up"})
+            elif not has_followup_cue(ctx.question):
+                ctx = replace(ctx, history=(), conversation=(), clarification_count=0)
+        standalone = decision.standalone_question.strip()
+        if standalone and standalone != ctx.question.strip():
+            ctx = replace(ctx, standalone_question=standalone)
         return {"decision": decision, "context": ctx}
 
     async def classify_policy(self, state: AgentState):
@@ -111,12 +119,12 @@ class AgentNodes:
     async def retrieve(self, state: AgentState):
         decision = state["decision"]
         ctx = state["context"]
-        query = state["rewrite"] if state["attempts"] else decision.query
+        query = state["rewrite"] if state["attempts"] else (decision.query.strip() or decision.standalone_question.strip())
         if re.search(r"第\s*\d+\s*页", ctx.question) and not re.search(r"第\s*\d+\s*页", query):
             query = ctx.question + " " + query
         try:
             approved = await search_course_knowledge(
-                self.retrieval, query.strip() or ctx.question, ctx.subject_scope,
+                self.retrieval, query.strip() or ctx.standalone_question or ctx.question, ctx.subject_scope,
             )
         except ProviderUnavailable:
             if not state.get("evidence") and decision.knowledge_dependency == "independent" and (
@@ -200,8 +208,15 @@ class AgentNodes:
                 action, reason = "HANDOFF", "clarification_exhausted"
             else:
                 reason = ""
+        issues = list(getattr(review, "issues", []) or [])
+        if getattr(review, "has_fabricated_source", False) and not any("来源" in x or "引用" in x for x in issues):
+            issues.append("存在未证实的教材或来源引用，请删除虚构来源")
+        if getattr(review, "has_unsupported_promise", False) and not any("承诺" in x or "转接" in x for x in issues):
+            issues.append("不得承诺教师回复或宣称已完成转接")
+        if getattr(review, "complete", True) is False and not issues:
+            issues.append("解答缺少必要步骤或条件")
         return {"review_action": action, "verified": False, "reason": reason,
-                "issues": getattr(review, "issues", []) or ["请检查来源、承诺和答案正确性"]}
+                "issues": issues or ["请检查来源、承诺和答案正确性"]}
 
     def after_review(self, state):
         action = state["review_action"]

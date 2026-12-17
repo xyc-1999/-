@@ -17,6 +17,7 @@ class DialogueContext:
     history: tuple[str, ...] = ()
     clarification_count: int = 0  # 同一未解决问题，由调用方恢复
     conversation: tuple[tuple[str, str], ...] = ()
+    standalone_question: str = ""  # 结合上下文改写后的独立语义问题
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class AgentDecision(BaseModel):
     knowledge_dependency: Literal["independent", "preferred", "required", "unknown"] = "unknown"
     subject: str | None = None
     missing_conditions: list[str] = Field(default_factory=list, max_length=10)
+    standalone_question: str = Field(default="", max_length=1000)
     query: str = ""
     alternate_query: str = ""
 

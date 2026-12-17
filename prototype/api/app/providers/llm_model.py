@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..agents.verifier import VerificationResult
 from ..services.model_retry import RetryBudget, RequestFailure
-from ..agents.policy import independent_task, concept_request, follow_up, linear_equation, topic
+from ..agents.policy import independent_task, concept_request, follow_up, has_followup_cue, linear_equation, topic
 from ..agents.prompts import ROLE, CLASSIFY, ASSESS, TEXTBOOK, GENERAL, REVIEW, MATH_GUIDANCE
 from ..agents.nodes import pure_greeting
 from ..agents.state import AgentDecision, AnswerDraft, GeneralDraft
@@ -38,8 +38,10 @@ class TeachingParts(BaseModel):
     def render(self, conclusion):
         if not isinstance(conclusion, str) or not conclusion.strip():
             raise ValueError("缺少结论")
-        blocks = ["**结论** " + conclusion.strip()]
         steps = [step.strip() for step in self.steps if step.strip()]
+        if not steps and not self.example:
+            return conclusion.strip()
+        blocks = ["**结论** " + conclusion.strip()]
         if steps:
             blocks.append("**讲解**\n\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
         if self.example:
@@ -47,17 +49,79 @@ class TeachingParts(BaseModel):
         return "\n\n".join(blocks)
 
 
+def _extract_json_object(content: str) -> dict:
+    """从模型输出中提取首个合法 JSON 对象，容忍前后说明文字、代码围栏与非法 LaTeX 单反斜杠。"""
+    text = content.strip()
+    fence = re.search(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", text, re.S | re.I)
+    if fence:
+        text = fence.group(1).strip()
+    if not text.startswith("{"):
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        # 仅在解析失败时修复非法单反斜杠（如 \alpha、\leq、\times），保留合法 JSON 转义。
+        repaired = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r"\\\\", text)
+        payload = json.loads(repaired)
+    if not isinstance(payload, dict):
+        raise ValueError("需要单个对象")
+    return payload
+
+
+def _normalize_payload(payload: dict, schema) -> dict:
+    """对小模型常见轻微格式偏差做安全归一化，同时保留核心字段必填与严格类型底线。"""
+    data = dict(payload)
+    if schema is AgentDecision:
+        for key in ("intent", "relation", "question_type", "knowledge_dependency", "suggested_action"):
+            if isinstance(data.get(key), str):
+                data[key] = data[key].strip().lower()
+        if data.get("missing_conditions") is None:
+            data["missing_conditions"] = []
+        elif isinstance(data.get("missing_conditions"), list):
+            data["missing_conditions"] = [x.strip() for x in data["missing_conditions"] if isinstance(x, str) and x.strip()][:10]
+        if data.get("standalone_question") is None:
+            data["standalone_question"] = ""
+    elif schema is VerificationResult:
+        if isinstance(data.get("action"), str):
+            data["action"] = data["action"].strip().upper()
+        if "issues" in data and data["issues"] is None:
+            data["issues"] = []
+        elif isinstance(data.get("issues"), list):
+            data["issues"] = [x.strip() for x in data["issues"] if isinstance(x, str) and x.strip()][:8]
+    elif schema is Assessment:
+        if isinstance(data.get("verdict"), str):
+            data["verdict"] = data["verdict"].strip().lower()
+    elif schema is Answer:
+        if "text" in data and "answer" not in data:
+            data["answer"] = data.pop("text")
+        if "sources" in data and data["sources"] is None:
+            data["sources"] = []
+        elif isinstance(data.get("sources"), list):
+            data["sources"] = [int(x) if isinstance(x, str) and x.strip().isdigit() else x for x in data["sources"]]
+    elif schema is GeneralDraft:
+        if "answer" in data and "text" not in data:
+            data["text"] = data.pop("answer")
+    if schema in (Answer, GeneralDraft):
+        if "steps" in data and data["steps"] is None:
+            data["steps"] = []
+        if "example" in data and data["example"] is None:
+            data["example"] = ""
+        allowed = set(schema.model_fields) | {"steps", "example"}
+    else:
+        allowed = set(schema.model_fields)
+    # 忽略模型偶发附带的冗余解释键，避免 extra="forbid" 导致整次请求作废。
+    return {k: v for k, v in data.items() if k in allowed}
+
+
 def parse_output(content, schema):
     if not isinstance(content, str):
         raise ValueError("缺少模型正文")
-    fence = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n```\s*", content, re.S | re.I)
-    payload = json.loads(fence[1] if fence else content)
-    if not isinstance(payload, dict):
-        raise ValueError("需要单个对象")
+    payload = _normalize_payload(_extract_json_object(content), schema)
     if schema in (Answer, GeneralDraft):
         key = "answer" if schema is Answer else "text"
-        if schema is GeneralDraft and "answer" in payload and key not in payload:
-            payload[key] = payload.pop("answer")
         if not isinstance(payload.get(key), str) or not payload[key].strip():
             raise ValueError("回答为空")
         if "steps" in payload or "example" in payload:
@@ -80,9 +144,12 @@ def inputs(ctx, **extra):
         messages = ()
     elif follow_up(question) and topic(ctx.history):
         question = f"围绕上一问题「{topic(ctx.history)}」，结合上次回答，{question}"
-    return dict(question=question, history=[dict(role=r, content=t) for r,t in messages],
-                subject_scope=ctx.subject_scope,
-                clarification_count=0 if equation else ctx.clarification_count, **extra)
+    payload = dict(question=question, history=[dict(role=r, content=t) for r, t in messages],
+                   subject_scope=ctx.subject_scope,
+                   clarification_count=0 if equation else ctx.clarification_count, **extra)
+    if getattr(ctx, "standalone_question", "") and not equation:
+        payload["standalone_question"] = ctx.standalone_question
+    return payload
 
 
 def materials(evidence):
@@ -120,6 +187,7 @@ class SiliconFlowModel:
         self.client = None
         self.retry = RetryBudget(env)
         self.limit = int(env.get("LLM_MAX_TOKENS", 4096))
+        self.draft_limit = min(self.limit, max(1200, int(env.get("LLM_DRAFT_MAX_TOKENS", 2400))))
         self.draft_timeout = float(env.get("MODEL_DRAFT_TIMEOUT_SECONDS", 38))
 
     async def ask(self, model, instruction, data, schema):
@@ -135,23 +203,37 @@ class SiliconFlowModel:
 
         return await self.retry.call(schema.__name__, request)
 
+    def _build_messages(self, instruction, data):
+        """将多轮对话拆为原生 Chat Completions messages 数组，避免把历史压进单条 JSON。"""
+        messages = [{"role": "system", "content": ROLE + instruction}]
+        body = dict(data)
+        history = body.pop("history", None) or []
+        for turn in history:
+            role = turn.get("role")
+            content = (turn.get("content") or "").strip()
+            if not content:
+                continue
+            if role == "teacher":
+                messages.append({"role": "assistant", "content": f"【教师回复】{content}"})
+            elif role in ("user", "assistant"):
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": json.dumps(body, ensure_ascii=False)})
+        return messages
+
     async def _request(self, model, instruction, data, schema):
         payload = {
             "model": model,
-            "messages": [
-                {"role": "system", "content": ROLE + instruction},
-                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-            ],
+            "messages": self._build_messages(instruction, data),
             "temperature": self.temperature if schema in (Answer, GeneralDraft) else 0,
             "response_format": {"type": "json_object"},
-            "max_tokens": self.limit if schema in (Answer, GeneralDraft) else min(self.limit, 512),
+            "max_tokens": self.limit if schema in (Answer, GeneralDraft) else min(self.limit, 640),
         }
         try:
             timeout = self.timeout
             if schema in (Answer, GeneralDraft):
                 # 正文生成可使用更长的读取时间，仍受整个任务的截止时间限制。
                 timeout = httpx.Timeout(max(self.timeout.read, self.draft_timeout), connect=self.timeout.connect)
-                payload["max_tokens"] = min(self.limit, 1200)
+                payload["max_tokens"] = self.draft_limit
             async with (nullcontext(self.client) if self.client is not None else httpx.AsyncClient()) as client:
                 response = await client.post(
                     self.base + "/chat/completions", json=payload, timeout=timeout,
@@ -196,8 +278,11 @@ class SiliconFlowModel:
                 return AgentDecision(intent="clarify")
             if context.clarification_count:
                 return await self.classify(context)
+            standalone = f"围绕「{anchor}」，{text}"
             return AgentDecision(intent="course", relation="follow_up", question_type="explanation", knowledge_dependency="preferred",
-                                 query=anchor + " " + text, alternate_query=anchor + " 示例 讲解")
+                                 standalone_question=standalone, query=anchor + " " + text, alternate_query=anchor + " 示例 讲解")
+        if has_followup_cue(text) and (context.history or context.conversation):
+            return await self.classify(context)
         english = r"""[A-Za-z][A-Za-z ,.'’!?-]{0,180}"""
         translation = re.fullmatch(
             rf"(?:[“「\"]?({english})[”」\"]?\s*(?:怎么翻译|如何翻译|是什么意思|翻译成中文)|"
@@ -232,10 +317,11 @@ class SiliconFlowModel:
         query = question_key(context.question)
         if query in {"这道题该怎么做", "这题怎么做", "怎么做"} and context.history:
             query = question_key(context.history[-1])
+        resolved = decision.standalone_question.strip()
         return decision.model_copy(update={
             "intent": "greeting" if pure_greeting(context.question) else decision.intent,
-            "query": decision.query.strip() or query,
-            "alternate_query": decision.alternate_query.strip() or query,
+            "query": decision.query.strip() or resolved or query,
+            "alternate_query": decision.alternate_query.strip() or resolved or query,
         })
 
     async def draft_general(self, context, previous):

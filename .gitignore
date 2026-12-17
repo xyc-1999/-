@@ -48,15 +48,3 @@ prototype/web/dist/
 coverage/
 htmlcov/
 .coverage*
-
-# Local secrets, exports and runtime storage
-deploy/milvus/volumes/
-initial-accounts*.json
-.edu_rag/
-*.pem
-*.key
-*.pfx
-*.zip
-*.sql.gz
-*.csv
-*.xlsx
