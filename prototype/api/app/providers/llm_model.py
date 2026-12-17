@@ -1,5 +1,7 @@
 """硅基流动 Chat Completions，模型只能返回结构化数据。"""
+from contextlib import nullcontext
 from dataclasses import replace
+from time import monotonic
 import json
 import logging
 import re
@@ -26,6 +28,42 @@ class Answer(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
     answer: str = Field(min_length=1, max_length=8000)
     sources: list[int]
+
+
+class TeachingParts(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+    steps: list[str] = Field(default_factory=list, max_length=6)
+    example: str = ""
+
+    def render(self, conclusion):
+        if not isinstance(conclusion, str) or not conclusion.strip():
+            raise ValueError("缺少结论")
+        blocks = ["**结论** " + conclusion.strip()]
+        steps = [step.strip() for step in self.steps if step.strip()]
+        if steps:
+            blocks.append("**讲解**\n\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+        if self.example:
+            blocks.append("**示例或验算** " + self.example)
+        return "\n\n".join(blocks)
+
+
+def parse_output(content, schema):
+    if not isinstance(content, str):
+        raise ValueError("缺少模型正文")
+    fence = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n```\s*", content, re.S | re.I)
+    payload = json.loads(fence[1] if fence else content)
+    if not isinstance(payload, dict):
+        raise ValueError("需要单个对象")
+    if schema in (Answer, GeneralDraft):
+        key = "answer" if schema is Answer else "text"
+        if schema is GeneralDraft and "answer" in payload and key not in payload:
+            payload[key] = payload.pop("answer")
+        if not isinstance(payload.get(key), str) or not payload[key].strip():
+            raise ValueError("回答为空")
+        if "steps" in payload or "example" in payload:
+            parts = TeachingParts.model_validate({k: payload.pop(k) for k in ("steps", "example") if k in payload})
+            payload[key] = parts.render(payload.get(key))
+    return schema.model_validate(payload)
 
 
 class Assessment(BaseModel):
@@ -79,6 +117,7 @@ class SiliconFlowModel:
         self.timeout = httpx.Timeout(float(env.get("MODEL_REQUEST_TIMEOUT_SECONDS", 20)),
                                      connect=float(env.get("MODEL_CONNECT_TIMEOUT_SECONDS", 5)))
         self.temperature = float(env.get("LLM_TEMPERATURE", 0.1))
+        self.client = None
         self.retry = RetryBudget(env)
         self.limit = int(env.get("LLM_MAX_TOKENS", 4096))
         self.draft_timeout = float(env.get("MODEL_DRAFT_TIMEOUT_SECONDS", 38))
@@ -113,9 +152,9 @@ class SiliconFlowModel:
                 # 正文生成可使用更长的读取时间，仍受整个任务的截止时间限制。
                 timeout = httpx.Timeout(max(self.timeout.read, self.draft_timeout), connect=self.timeout.connect)
                 payload["max_tokens"] = min(self.limit, 1200)
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with (nullcontext(self.client) if self.client is not None else httpx.AsyncClient()) as client:
                 response = await client.post(
-                    self.base + "/chat/completions", json=payload,
+                    self.base + "/chat/completions", json=payload, timeout=timeout,
                     headers={"Authorization": "Bearer " + self.key},
                 )
             logger.info("SiliconFlow %s HTTP %s", schema.__name__, response.status_code)
@@ -125,7 +164,7 @@ class SiliconFlowModel:
             choice = response.json()["choices"][0]
             if choice["finish_reason"] != "stop":
                 raise InvalidProviderResponse()
-            return schema.model_validate_json(choice["message"]["content"])
+            return parse_output(choice["message"]["content"], schema)
         except httpx.TimeoutException:
             raise ProviderTimeout() from None
         except httpx.HTTPStatusError as error:
@@ -181,11 +220,15 @@ class SiliconFlowModel:
         return await self.classify(context)
 
     async def classify(self, context):
-        decision = await self.ask(
-            self.chat,
-            CLASSIFY,
-            inputs(context), AgentDecision,
-        )
+        try:
+            decision = await self.ask(self.chat, CLASSIFY, inputs(context), AgentDecision)
+        except (InvalidProviderResponse, ProviderTimeout) as error:
+            from ..agents.fallback import classify_known
+            decision = classify_known(context)
+            if not decision:
+                raise
+            if self.retry.trace:
+                self.retry.trace.add("local_classify", monotonic(), "ok", type(error).__name__)
         query = question_key(context.question)
         if query in {"这道题该怎么做", "这题怎么做", "怎么做"} and context.history:
             query = question_key(context.history[-1])
@@ -199,7 +242,16 @@ class SiliconFlowModel:
         prompt = GENERAL
         if re.search(r"导数|二次不等式", context.question):
             prompt += MATH_GUIDANCE
-        return await self.ask(self.chat, prompt, inputs(context, rejected=previous), GeneralDraft)
+        try:
+            return await self.ask(self.chat, prompt, inputs(context, rejected=previous), GeneralDraft)
+        except (InvalidProviderResponse, ProviderTimeout) as error:
+            from ..agents.fallback import local_candidate
+            candidate = local_candidate(context.question)
+            if previous or not candidate:
+                raise
+            if self.retry.trace:
+                self.retry.trace.add("local_draft", monotonic(), "ok", type(error).__name__)
+            return GeneralDraft(text=candidate)
 
     async def verify_general(self, context, draft):
         return await self.ask(self.verifier, REVIEW, inputs(context, mode="通用", answer=draft.text),

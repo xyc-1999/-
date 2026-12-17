@@ -264,9 +264,13 @@ async def process(entry):
 
     from ..services.agent_trace import Trace
     trace = Trace(env.get("AGENT_TRACE_ENABLED", "true").lower() == "true")
+    import httpx
     heartbeat = asyncio.create_task(renew())
+    client = None
     try:
         model = create_model(env)
+        if hasattr(model, "client"):
+            client = model.client = httpx.AsyncClient()
         actions = Actions(jid)
         result = await CourseAgent(
             model,
@@ -287,6 +291,8 @@ async def process(entry):
     finally:
         heartbeat.cancel()
         await asyncio.gather(heartbeat, return_exceptions=True)
+        if client is not None:
+            await client.aclose()
         await trace.save(ctx)
 
 

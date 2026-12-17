@@ -143,10 +143,13 @@ class AgentNodes:
             evidence = tuple(e for e in evidence if e.page is not None and any(
                 e.page <= int(page) <= (e.end_page or e.page) for page in pages))
         evidence = evidence[:5]
+        # 本轮问题和上下文固定，仅复用完全相同的有序证据。
+        if evidence and evidence == state.get("assessed_evidence"):
+            return {"evidence": evidence}
         verdict = await self.retrieval.assess(ctx, evidence) if evidence else "no_matching_knowledge"
         if verdict not in {"pass", "no_matching_knowledge", "insufficient_evidence", "irrelevant", "conflicting_evidence"}:
             raise ProviderUnavailable()
-        return {"evidence": evidence, "verdict": verdict, "reason": "" if verdict == "pass" else verdict}
+        return {"evidence": evidence, "assessed_evidence": evidence, "verdict": verdict, "reason": "" if verdict == "pass" else verdict}
 
     def after_assessment(self, state: AgentState):
         if state["verdict"] not in ("pass", "conflicting_evidence") and state["attempts"] < self.max_attempts:

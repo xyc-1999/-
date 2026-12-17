@@ -6,6 +6,7 @@ import {ElSelect,ElOption,ElDropdown,ElDropdownMenu,ElDropdownItem} from 'elemen
 import {ArrowUp,ArrowUpRight,BookOpen,Calculator,Languages,MessagesSquare,Plus,History,MessageCircle,Ellipsis,X,Square,Layers,AudioLines} from 'lucide-vue-next'
 import {useStore} from '../stores'
 import {useChat} from '../composables/useChat'
+import AnswerPending from '../components/AnswerPending.vue'
 import ChatMessage from '../components/ChatMessage.vue'
 import HandoffStatus from '../components/HandoffStatus.vue'
 import Owl from '../components/Owl.vue'
@@ -51,7 +52,7 @@ function key(e){if(!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefaul
 <button v-if="older" @click="history(current,true)">查看更早消息</button>
 <ChatMessage v-for="m in messages" :key="m.id" :m="m" student @retry="send"/>
 <article v-if="playing?.shown"><small>AI 助手 · {{answerLabel(playing)}}</small><div class="bubble">{{playing.shown}}</div></article>
-<p role="status" v-else-if="progress||generation">{{progress||'正在处理问题…'}}</p>
+<AnswerPending v-else-if="progress||generation" :progress="progress" />
 </div></div>
 <div class="wrap dock">
 <p v-if="offline" role="alert">实时连接中断，正在同步消息…</p>

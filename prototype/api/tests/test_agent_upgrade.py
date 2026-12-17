@@ -48,6 +48,7 @@ class Regression(unittest.IsolatedAsyncioTestCase):
         result = await self.ask("解释数学归纳法的定义", self.model, retrieval)
         self.assertEqual(result.answer_kind, "general")
         self.assertNotEqual(*[x.args[0] for x in retrieval.search.await_args_list])
+        retrieval.assess.assert_awaited_once()
         self.assertEqual(retrieval.assess.await_args.args[1], (SAMPLE,))
         self.assertFalse(result.evidence)
 

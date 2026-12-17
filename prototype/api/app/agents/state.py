@@ -80,6 +80,7 @@ class AgentState(TypedDict, total=False):
     decision: AgentDecision
     attempts: int
     evidence: tuple[Evidence, ...]
+    assessed_evidence: tuple[Evidence, ...]
     verdict: str
     strategy: Literal["textbook", "general", "clarify", "handoff"]
     rewrite: str

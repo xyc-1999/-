@@ -68,7 +68,7 @@ const p=playing.value
 if(!p||p.id!==d.generation_id||p.mid!==d.message_id||p.seq>=d.seq)return
 p.seq=d.seq;p.answer_kind=d.answer_kind;p.content+=d.delta
 bottom()
-}else if(type==='agent.status'&&generation.value===d.generation_id)progress.value='正在核对课程资料…'
+}else if(type==='agent.status'&&generation.value===d.generation_id)progress.value='正在思考你的问题'
 else if(['message.completed','generation.cancelled','generation.failed','generation.handed_off','handoff.updated','teacher.message.created'].includes(type)){
 if(d.generation_id===playing.value?.id&&playing.value){playing.value.done=true;return}
 schedule()
@@ -83,9 +83,9 @@ restart(g.events_after)
 playback=setInterval(()=>{
 const v=playing.value
 if(!v||v.id!==p.id){clearInterval(playback);return}
-if(v.shown.length<v.content.length){v.shown=v.content.slice(0,v.shown.length+5);bottom()}
+if(v.shown.length<v.content.length){v.shown=v.content.slice(0,v.shown.length+Math.max(12,Math.ceil(v.content.length/20)));bottom()}
 else if(v.done){playing.value=null;clearInterval(playback);schedule()}
-},45)
+},30)
 }
 async function ensure(title){
 if(!current.value){
@@ -113,14 +113,15 @@ const url=retry?'/generations/'+retry+'/retry':path(s)+'/generations'
 const data=retry?undefined:{...body,message:q,response_mode:mode.value,subject_ids:scope}
 const sign=JSON.stringify([url,data])
 if(request?.sign!==sign)request={sign,id:crypto.randomUUID()}
-progress.value='正在提交问题…'
+progress.value='正在发送问题'
+bottom()
 const g=await post(url,data,request.id)
 request=null
 sessionStorage['retry:'+g.assistant_message_id]=g.generation_id
 if(!belongs(s))return
 if(['queued','running','retry_wait'].includes(g.status)){
 s.active_generation_id=g.generation_id
-progress.value='正在查找课程资料…'
+progress.value=g.status==='retry_wait'?'正在重新尝试':'正在思考你的问题'
 if(mode.value==='stream')stream(g)
 }
 }
