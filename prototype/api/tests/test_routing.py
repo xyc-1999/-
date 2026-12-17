@@ -147,3 +147,60 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         follow = "能给一道例题加以证明你的回答吗？"
         self.assertTrue(follow_up(follow))
         self.assertEqual(topic(("如何理解一元二次方程的判别式？", follow)), "如何理解一元二次方程的判别式？")
+
+    def live_adapter(self):
+        from app.providers.llm_model import SiliconFlowModel
+        model = SiliconFlowModel({"MODEL_API_KEY": "test", "LLM_CHAT_MODEL": "test",
+                                  "MODEL_BASE_URL": "https://api.siliconflow.cn/v1"})
+        model.ask = AsyncMock(side_effect=AssertionError("禁止外部调用"))
+        model.draft_general = AsyncMock(return_value=GeneralDraft(text="模拟讲解"))
+        model.verify_general = AsyncMock(return_value=review("PASS"))
+        return model
+
+    async def test_switch_subject_after_two_clarifications(self):
+        for subject, q in [
+            ("english", "一般过去时怎么用？"), ("english", "改错：He go to school."),
+            ("chinese", "怎样区分比喻和拟人？"), ("math", "如何求解一元二次不等式"),
+            ("chemistry", "配平化学方程式：Fe + O2 → Fe3O4"), ("biology", "光合作用的过程是什么？"),
+            ("physics", "解释浮力的原理"), ("history", "工业革命的影响是什么？"),
+            ("geography", "季风的成因是什么？")]:
+            with self.subTest(q=q):
+                model = self.live_adapter()
+                result = await self.ask(q, model, history=("教材第32页",), clarification_count=2,
+                                        subject_scope=(subject,))
+                self.assertEqual(result.answer_kind, "general")
+                ctx = model.verify_general.await_args.args[0]
+                self.assertEqual((ctx.history, ctx.clarification_count), ((), 0))
+        self.assertFalse(self.actions.requests)
+
+    async def test_thanks_does_not_become_topic(self):
+        model = self.live_adapter()
+        source = base.MockRetrieval()
+        source.search = AsyncMock(return_value=[])
+        await self.ask("能举个例子吗？", model, source, history=("什么是导数", "谢谢"))
+        self.assertIn("导数", source.search.await_args_list[0].args[0])
+
+    async def test_semantic_switch_and_supplement(self):
+        model = self.live_adapter()
+        model.ask.side_effect = [
+            AgentDecision(intent="course", relation="supplement", question_type="grammar", query="改为否定句"),
+            AgentDecision(intent="course", relation="new", question_type="explanation", query="时区")]
+        await self.ask("She likes apples.", model, history=("改为否定句",), clarification_count=1)
+        self.assertEqual(model.draft_general.await_args.args[0].history, ("改为否定句",))
+        await self.ask("伦敦和北京为什么有时差？", model, history=("教材第32页",), clarification_count=2)
+        self.assertEqual(model.draft_general.await_args.args[0].history, ())
+
+    async def test_page_before_cap(self):
+        from dataclasses import replace
+        source = base.MockRetrieval()
+        source.search = AsyncMock(return_value=[replace(SAMPLE, page=i, chunk_id=str(i)) for i in range(27,33)])
+        source.assess = AsyncMock(return_value="insufficient_evidence")
+        await self.ask("教材第32页的例题", self.model, source)
+        self.assertEqual([x.page for x in source.assess.await_args.args[1]], [32])
+
+    async def test_material_followup_cannot_become_general(self):
+        model = self.live_adapter()
+        model.ask.side_effect = [AgentDecision(intent="course", relation="new", question_type="explanation")]
+        result = await self.ask("能举个例子吗？", model, history=("请按教材第32页讲解", "谢谢"), clarification_count=1)
+        self.assertEqual(result.answer_kind, "clarify")
+        model.draft_general.assert_not_awaited()

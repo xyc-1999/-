@@ -1,4 +1,5 @@
 """硅基流动 Chat Completions，模型只能返回结构化数据。"""
+from dataclasses import replace
 import json
 import logging
 import re
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..agents.verifier import VerificationResult
 from ..services.model_retry import RetryBudget, RequestFailure
-from ..agents.policy import concept_request, follow_up, linear_equation, topic
+from ..agents.policy import independent_task, concept_request, follow_up, linear_equation, topic
 from ..agents.prompts import ROLE, CLASSIFY, ASSESS, TEXTBOOK, GENERAL, REVIEW, MATH_GUIDANCE
 from ..agents.nodes import pure_greeting
 from ..agents.state import AgentDecision, AnswerDraft, GeneralDraft
@@ -148,13 +149,15 @@ class SiliconFlowModel:
         text = context.question.strip()
         equation = linear_equation(text)
         if equation:
-            return AgentDecision(intent="course", question_type="equation", knowledge_dependency="independent",
+            return AgentDecision(intent="course", relation="new", question_type="equation", knowledge_dependency="independent",
                                  can_answer_independently=True, query=equation, alternate_query="一元一次方程 解法 " + equation)
         if follow_up(text):
             anchor = topic(context.history)
-            if not anchor or context.clarification_count:
+            if not anchor:
                 return AgentDecision(intent="clarify")
-            return AgentDecision(intent="course", question_type="explanation", knowledge_dependency="preferred",
+            if context.clarification_count:
+                return await self.classify(context)
+            return AgentDecision(intent="course", relation="follow_up", question_type="explanation", knowledge_dependency="preferred",
                                  query=anchor + " " + text, alternate_query=anchor + " 示例 讲解")
         english = r"""[A-Za-z][A-Za-z ,.'’!?-]{0,180}"""
         translation = re.fullmatch(
@@ -163,8 +166,19 @@ class SiliconFlowModel:
         )
         if translation:
             phrase = (translation[1] or translation[2]).strip()
-            return AgentDecision(intent="course", question_type="translation", knowledge_dependency="independent", query=phrase, alternate_query=text)
-        return concept_request(context) or await self.classify(context)
+            return AgentDecision(intent="course", question_type="translation", relation="new", knowledge_dependency="independent", query=phrase, alternate_query=text)
+        fresh = replace(context, history=(), conversation=(), clarification_count=0)
+        if context.clarification_count and context.history and re.search(
+                r"^(?:[A-Za-z]|[0-9]|补充|已知|原句|题目|条件|是|为|用|第|这|那|它|上面|根据|按照)", text):
+            return await self.classify(context)
+        task = independent_task(text)
+        if task:
+            return task
+        if not re.search(r"这|它|上述|刚才|上面|那|该题|前面|其中|此题", text):
+            concept = concept_request(fresh)
+            if concept:
+                return concept.model_copy(update={"relation": "new"})
+        return await self.classify(context)
 
     async def classify(self, context):
         decision = await self.ask(

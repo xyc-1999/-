@@ -54,7 +54,8 @@ class MilvusRetrieval:
             if any(b["index_build_id"] != v.build for b in books):
                 raise ProviderUnavailable()
             vector, = await v.embed([query])
-            hits = await asyncio.to_thread(v.search, vector, [b["active"] for b in books], scope)
+            limit = max(v.top, 20) if re.search(r"第\s*\d+\s*页", query) else v.top
+            hits = await asyncio.to_thread(v.search, vector, [b["active"] for b in books], scope, limit)
             if not hits:
                 return []
             from sqlalchemy import bindparam, text

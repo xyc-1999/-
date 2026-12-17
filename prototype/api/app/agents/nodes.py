@@ -1,8 +1,9 @@
 """答疑节点及分支判断。"""
 import re
+from dataclasses import replace
 
 from ..providers.retrieval import RetrievalProvider
-from .policy import classify, decide_answer_strategy, requests_teacher, MATERIAL, dependency
+from .policy import follow_up, classify, decide_answer_strategy, requests_teacher, MATERIAL, dependency
 from .verifier import can_publish
 from .state import AgentDecision, AgentState, AnswerDraft, GeneralDraft, PublicResult
 from .tools import (
@@ -49,7 +50,9 @@ class AgentNodes:
             decision = AgentDecision(intent="clarify")
         else:
             decision = AgentDecision.model_validate(await self.model.understand(ctx))
-        return {"decision": decision}
+        if decision.relation == "new" and not follow_up(ctx.question):
+            ctx = replace(ctx, history=(), conversation=(), clarification_count=0)
+        return {"decision": decision, "context": ctx}
 
     async def classify_policy(self, state: AgentState):
         if state.get("reason"):
@@ -90,6 +93,12 @@ class AgentNodes:
             prompt = "请提供要翻译的完整句子和目标语言。"
         elif decision.question_type in ("equation", "calculation", "proof"):
             prompt = "请补充完整的式子、已知条件和要求解或证明的内容。"
+        elif decision.question_type == "grammar":
+            prompt = "请发来需要分析或改写的完整句子。"
+        if re.search(r"配平", ctx.question) and not MATERIAL.search(dependency(ctx)):
+            prompt = "请写出反应物和生成物的化学式，方便逐项核对原子数。"
+        elif re.search(r"赏析|阅读理解|修辞手法", ctx.question) and not MATERIAL.search(dependency(ctx)):
+            prompt = "请贴出需要分析的句子或段落。"
         missing = " ".join(decision.missing_conditions + state.get("issues", []))
         if not MATERIAL.search(dependency(ctx)):
             for term in ("半径", "直径", "底边", "速度", "时间", "距离", "图形", "方程", "单位", "目标语言"):
@@ -103,6 +112,8 @@ class AgentNodes:
         decision = state["decision"]
         ctx = state["context"]
         query = state["rewrite"] if state["attempts"] else decision.query
+        if re.search(r"第\s*\d+\s*页", ctx.question) and not re.search(r"第\s*\d+\s*页", query):
+            query = ctx.question + " " + query
         try:
             approved = await search_course_knowledge(
                 self.retrieval, query.strip() or ctx.question, ctx.subject_scope,
@@ -117,12 +128,12 @@ class AgentNodes:
         # 两轮交替选取高排名资料，去重后限制审核上下文。
         previous = state.get("evidence", ())
         ranked = {}
-        for rank in range(5):
+        for rank in range(max(len(approved), len(previous))):
             for group in (approved, previous):
                 if rank < len(group):
                     item = group[rank]
                     ranked.setdefault((item.version, item.chunk_id), item)
-        return {"attempts": state["attempts"] + 1, "evidence": tuple(ranked.values())[:5]}
+        return {"attempts": state["attempts"] + 1, "evidence": tuple(ranked.values())}
 
     async def assess_evidence(self, state: AgentState):
         evidence = state["evidence"]
@@ -131,6 +142,7 @@ class AgentNodes:
         if pages:
             evidence = tuple(e for e in evidence if e.page is not None and any(
                 e.page <= int(page) <= (e.end_page or e.page) for page in pages))
+        evidence = evidence[:5]
         verdict = await self.retrieval.assess(ctx, evidence) if evidence else "no_matching_knowledge"
         if verdict not in {"pass", "no_matching_knowledge", "insufficient_evidence", "irrelevant", "conflicting_evidence"}:
             raise ProviderUnavailable()

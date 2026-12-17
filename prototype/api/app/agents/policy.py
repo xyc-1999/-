@@ -28,7 +28,7 @@ FOLLOW_UP = re.compile(
     r"^(?:请|能否|能不能|可以|能|再|还|帮我|给我|那|你|麻烦|换|多|具体|简单|分别|各)*"
     r"(?:举|给|来|换|说|列)(?:出|我|一些|[一两几]|个|道|具体的|简单的|不同的){0,5}"
     r"(?:示例|例子|例句|例题|例)(?:来|加以)?(?:说明|解释|证明|验证|佐证|看看)?(?:一下)?(?:你(?:刚才)?的回答|上述结论|这一点)?(?:吗|呢|吧|可以吗)?$"
-    r"|^(?:为什么呢?|再解释一下|继续讲|展开说说|说得简单点|换个说法|再详细一点|再讲一遍)$"
+    r"|^(?:为什么呢?|能换一种方法吗|换个例子|再举一例|改成否定句|改成一般疑问句|为什么要变号|再解释一下|继续讲|展开说说|说得简单点|换个说法|再详细一点|再讲一遍)$"
 )
 
 
@@ -37,7 +37,35 @@ def follow_up(text):
 
 
 def topic(history):
-    return next((q for q in reversed(history) if not follow_up(q)), "")
+    for q in reversed(history):
+        if not follow_up(q) and not re.fullmatch(
+                r"(?:谢谢(?:你|老师)?|感谢|你好|您好|嗨|hello|hi|好的?|明白了|懂了|知道了|嗯+|再见)[。！!？? ]*",
+                q.strip(), re.I):
+            return q
+    return ""
+
+
+_COMPOUND = r"[0-9]*[A-Z][A-Za-z0-9₀-₉()]*"
+_REACTION_SIDE = rf"{_COMPOUND}(?:\s*\+\s*{_COMPOUND})*"
+
+
+def independent_task(text):
+    """仅覆盖题意自足的课堂任务，依赖资料或含指代时交给语义分类。"""
+    q = text.strip().rstrip("？?。！!")
+    if MATERIAL.search(q) or PRIVATE.search(q) or re.search(r"这|那|上述|刚才|它|上面|老师|教师|人工|其中|下列|以下|前面|该题|此题", q):
+        return None
+    patterns = (
+        ("comparison", r"(?:请问|请)?(?:如何|怎样|怎么)?(?:区分|区别|辨析).{1,18}(?:和|与|及).{1,18}"),
+        ("grammar", r"(?:一般过去|一般现在|现在进行|现在完成|过去完成|一般将来)时(?:怎么用|如何使用|的用法)"),
+        ("grammar", r"(?:请)?(?:改错|纠错|修改病句|改为否定句|改为一般疑问句)[：: ]+[A-Za-z][A-Za-z ,.'’!?-]{3,180}"),
+        ("equation", rf"(?:请)?配平(?:化学方程式)?[：: ]*{_REACTION_SIDE}\s*(?:→|->|=)\s*{_REACTION_SIDE}"),
+        ("explanation", r"(?:请)?(?:解释|简述|说明)?[\u4e00-\u9fff]{2,18}的(?:成因|原因|影响|作用|过程|意义|原理)(?:是什么)?"),
+    )
+    for kind, pattern in patterns:
+        if re.fullmatch(pattern, q):
+            return AgentDecision(intent="course", question_type=kind, relation="new",
+                                 knowledge_dependency="independent", query=q, alternate_query=q+" 示例")
+    return None
 
 
 # 只匹配整句为一元一次式的情况，避免把题号、附加条件或多元方程截掉。

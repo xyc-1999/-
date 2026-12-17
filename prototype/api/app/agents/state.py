@@ -41,6 +41,7 @@ class AgentDecision(BaseModel):
     can_answer_independently: bool | None = None
     suggested_action: Literal["retrieve", "general_answer", "clarify", "handoff", "greeting"] | None = None
     reason: str = Field(default="", max_length=240)
+    relation: Literal["new", "follow_up", "supplement", "unknown"] = "unknown"
     general: bool = False  # 兼容已有适配器
     question_type: Literal["definition", "explanation", "formula", "calculation", "equation",
                            "proof", "translation", "grammar", "comparison", "textbook", "document",

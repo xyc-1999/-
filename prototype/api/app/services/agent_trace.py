@@ -27,7 +27,7 @@ class Trace:
             details = {k: out[k] for k in ("strategy", "verdict", "verified", "attempts", "review_action") if k in out}
             if "decision" in out:
                 d = out["decision"]
-                details.update(intent=d.intent, kind=d.question_type, dependency=d.knowledge_dependency,
+                details.update(relation=d.relation, intent=d.intent, kind=d.question_type, dependency=d.knowledge_dependency,
                                independent=d.can_answer_independently, suggested=d.suggested_action)
             if "evidence" in out:
                 details["chunks"] = [e.chunk_id for e in out["evidence"]]

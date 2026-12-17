@@ -18,14 +18,16 @@
 
 ## 连续对话
 
-“能举个例子吗？”会沿用前面的问题和回答组织检索与解答。匹配到举例追问时，向前找最近一条不属于此类追问的学生问题。没有主题或仍处于澄清中时先询问。询问一类方程或不等式的解法时讲一般步骤。识别出完整的独立线性方程时，适配器仅传本题，模型输入中的澄清次数置零。多变量、指定教材或附加条件不走该快捷分支。历史只帮助理解指代，指定教材仍需核对来源。
+“能举个例子吗？”会沿用前面的问题和回答组织检索与解答。匹配到举例追问时，向前找最近一条不属于此类追问的学生问题。跳过常见寒暄，无主题时先询问。正在澄清时交给模型结合历史分类。询问一类方程或不等式的解法时讲一般步骤。识别出完整的独立线性方程时，适配器仅传本题，模型输入中的澄清次数置零。多变量、指定教材或附加条件不走该快捷分支。历史只帮助理解指代，指定教材仍需核对来源。
 
 ## 分类与复核的区别
+
+分类字段 relation 表示 new（独立新题）、follow_up（追问）、supplement（补充）或 unknown（未确定）。见[多学科验证记录](multisubject-routing.md)。
 
 分类示例使用“怎样区分比喻和拟人？”。
 
 ~~~json
-{"intent":"course","question_type":"comparison","knowledge_dependency":"preferred",
+{"relation":"new","intent":"course","question_type":"comparison","knowledge_dependency":"preferred",
  "can_answer_independently":true,"suggested_action":"retrieve","reason":"比较对象明确",
  "query":"比喻 拟人","alternate_query":"两种修辞手法的差异","missing_conditions":[]}
 ~~~

@@ -15,7 +15,12 @@ const input=ref()
 const examples=computed(()=>[
 ['math',Calculator,'如何理解一元二次方程的判别式？'],
 ['chinese',BookOpen,'怎样区分比喻和拟人？'],
-['english',Languages,'一般过去时怎么用？']
+['english',Languages,'一般过去时怎么用？'],
+['chemistry',Layers,'配平化学方程式：Fe + O2 → Fe3O4'],
+['physics',Calculator,'欧姆定律的适用条件是什么？'],
+['biology',BookOpen,'光合作用的过程是什么？'],
+['history',History,'工业革命的影响是什么？'],
+['geography',Layers,'季风的成因是什么？']
 ].filter(([id])=>store.subjects.some(s=>s.id===id)))
 function fill(id,q){selected.value=[id];text.value=q;input.value.focus()}
 function key(e){if(!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();send()}}
