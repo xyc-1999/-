@@ -1,4 +1,5 @@
 
+name: edu-rag-milvus
 x-milvus-image: &milvus-image milvusdb/milvus:v3.0.7
 
 services:
@@ -27,6 +28,7 @@ services:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/milvus:/var/lib/milvus
 
   etcd:
+    restart: unless-stopped
     container_name: milvus-etcd
     image: quay.io/coreos/etcd:v3.5.25
     environment:
@@ -44,6 +46,7 @@ services:
       retries: 3
 
   minio:
+    restart: unless-stopped
     container_name: milvus-minio
     image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
     environment:
@@ -62,6 +65,7 @@ services:
       retries: 3
 
   standalone:
+    restart: unless-stopped
     container_name: milvus-standalone
     image: *milvus-image
     command: ["milvus", "run", "standalone"]
@@ -86,9 +90,9 @@ services:
       milvus-volume-init:
         condition: service_completed_successfully
       etcd:
-        condition: service_started
+        condition: service_healthy
       minio:
-        condition: service_started
+        condition: service_healthy
 
 networks:
   default:

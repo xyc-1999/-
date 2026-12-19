@@ -1,4 +1,5 @@
 """答疑节点及分支判断。"""
+import logging
 import re
 from dataclasses import replace
 
@@ -11,6 +12,19 @@ from .tools import (
     create_teacher_handoff, search_course_knowledge,
 )
 
+logger = logging.getLogger(__name__)
+
+
+class _LocalReview:
+    """本地校验失败时的轻量审核结果，复用 rejected() 的 issue 分发逻辑。"""
+
+    def __init__(self, issues=None):
+        self.action = "REVISE"
+        self.issues = list(issues or [])
+        self.has_fabricated_source = False
+        self.has_unsupported_promise = False
+        self.complete = True
+
 
 def pure_greeting(question: str) -> bool:
     return question.strip().rstrip("！!。 .").lower() in {"你好", "您好", "嗨", "hello", "hi", "谢谢", "谢谢老师", "感谢"}
@@ -19,8 +33,11 @@ def pure_greeting(question: str) -> bool:
 UNSUPPORTED = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f]|(?:教材|课本)第|(?:根据|参考|按照|参见|详见|来自|出自)(?:教材|课本|课文)|"
     r"第[一二三四五六七八九十百\d]+页|参考来源|来源[:：]|https?://|"
-    r"转交|转接|老师会|教师会|承诺|一定会|我保证|(?<!的)不确定(?!事件|性|因素|现象)|无法回答|无法确定"
+    r"转交|转接|老师会|教师会|承诺|一定会|我保证|(?<!的)不确定(?!事件|性|因素|现象)|无法回答|无法确定|"
+    r"依据与讲解|讲解或解题步骤"
 )
+
+_PLACEHOLDER_ECHO = re.compile(r"依据与讲解|讲解或解题步骤|直接结论|直接答案")
 
 
 class AgentNodes:
@@ -77,6 +94,14 @@ class AgentNodes:
             return {"decision": decision, "reason": "student_requested"}
         if decision.intent == "clarify" and ctx.clarification_count >= self.max_clarifications:
             return {"decision": decision, "reason": "clarification_exhausted"}
+        # 模型明确判断为独立通用知识且不依赖教材时，直接跳过检索进入通用解答。
+        if (decision.intent == "course"
+                and decision.suggested_action == "general_answer"
+                and decision.knowledge_dependency == "independent"
+                and self.general_enabled
+                and ctx.subject_scope
+                and decide_answer_strategy(ctx, decision, "no_matching_knowledge", self.general_enabled) == "general"):
+            return {"decision": decision, "strategy": "general"}
         return {"decision": decision}
 
     def after_classify(self, state: AgentState):
@@ -86,6 +111,8 @@ class AgentNodes:
             return "clarify"
         if state["decision"].intent == "greeting" and pure_greeting(state["context"].question):
             return "publish"
+        if state.get("strategy") == "general":
+            return "draft_general"
         return "retrieve"
 
     async def clarify(self, state: AgentState):
@@ -109,10 +136,15 @@ class AgentNodes:
             prompt = "请贴出需要分析的句子或段落。"
         missing = " ".join(decision.missing_conditions + state.get("issues", []))
         if not MATERIAL.search(dependency(ctx)):
-            for term in ("半径", "直径", "底边", "速度", "时间", "距离", "图形", "方程", "单位", "目标语言"):
-                if term in missing:
-                    prompt = f"请补充题目中的{term}信息。"
-                    break
+            if decision.missing_conditions:
+                items = "、".join(x.strip() for x in decision.missing_conditions[:4] if x.strip())
+                if items:
+                    prompt = f"为了准确解答，请补充以下信息：{items}。"
+            else:
+                for term in ("半径", "直径", "底边", "速度", "时间", "距离", "图形", "方程", "单位", "目标语言"):
+                    if term in missing:
+                        prompt = f"请补充题目中的{term}信息。"
+                        break
         return {"result": PublicResult("completed", prompt, answer_kind="clarify"),
                 "clarification_count": state["context"].clarification_count + 1}
 
@@ -238,8 +270,22 @@ class AgentNodes:
         draft, evidence = state["draft"], state["evidence"]
         approved = {e.chunk_id for e in evidence}
         valid = all(claim.strip() and ids and set(ids) <= approved for claim, ids in draft.claims.items())
-        if not valid or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]|承诺|保证|一定会|转交|转接|(?:老师|教师)(?:马上|稍后|会为你|将为你)|https?://", draft.text):
-            return self.rejected(state, False)
+        # 拆分本地拒绝的具体原因，便于日志与复盘定位（而非笼统转人工）。
+        local_issue = None
+        if not valid:
+            missing = [cid for ids in draft.claims.values() for cid in ids if cid not in approved]
+            local_issue = f"本地校验：引用片段非法或不在已批准证据内（缺失/越界 ids={missing[:8]}）"
+        elif re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", draft.text):
+            local_issue = "本地校验：正文含控制字符（疑似非法转义）"
+        elif re.search(r"承诺|保证|一定会|转交|转接|(?:老师|教师)(?:马上|稍后|会为你|将为你)", draft.text):
+            local_issue = "本地校验：含承诺/转接类话术"
+        elif _PLACEHOLDER_ECHO.search(draft.text):
+            local_issue = "本地校验：正文包含提示词占位模板，请输出实际解答内容"
+        elif re.search(r"https?://", draft.text):
+            local_issue = "本地校验：正文含外链 URL"
+        if local_issue:
+            logger.warning("verify_answer 本地拒绝: %s", local_issue)
+            return self.rejected(state, _LocalReview(issues=[local_issue]))
         review = await self.model.verify(draft, evidence, context=state["context"])
         if can_publish(review):
             return {"verified": True, "review_action": "PASS", "reason": ""}

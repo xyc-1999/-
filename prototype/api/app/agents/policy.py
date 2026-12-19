@@ -5,7 +5,8 @@ from .state import AgentDecision
 
 MATERIAL = re.compile(
     r"课本|教材|课文|原文|原句|第[零〇一二三四五六七八九十百千万两\d]+[页章节课题]|"
-    r"人教版|苏教版|上图|如图|附件|这篇|这本|上传|文档|材料|讲义|试卷|任务单|图中|文中|本题|例题?\d"
+    r"人教版|苏教版|上图|如图|附件|这篇|这本|上传|文档|材料|讲义|试卷|任务单|图中|"
+    r"本文|上文|下文|课文中|原文中|语段中|段落中|这段|那句|此句|本题|例题?\d"
 )
 PRIVATE = re.compile(
     r"本校|我校|我们班|我们学校|课表|校规|成绩单|考试安排|放假|通知|"
@@ -32,6 +33,7 @@ FOLLOW_UP = re.compile(
 )
 
 _FOLLOW_UP_CUE = re.compile(
+    r"^(?:它|这两者|二者|两者)(?:和|与|的)|"
     r"第[一二三四五六七八九十\d]+步|这一步|那一步|上一步|下一步|刚才|前面说|上面说|上述|上文|上一题|下一题|这道题|这题|那道题|那题|本题|此题|该题|"
     r"你(?:刚才|刚|上面|前面)?(?:说|写|讲|算|列|给|提)的|你的回答|这个(?:公式|答案|结果|步骤|方法|例子|题|结论)|那个(?:公式|答案|结果|步骤|方法|例子|题|结论)|"
     r"^(?:那|如果把|要是把|假如把|把(?:它|这|那|上面|前面|原题)|改成|换成|再(?:讲|说|解释|算|举|出|给|来|换|问|看|做)|继续|接着|可是|但是|不过|也就是说|意思是|同理|顺便问|"
@@ -151,6 +153,17 @@ def requests_teacher(text):
         r"(?:真人|人工|老师|教师)|人工答疑|真人答疑", q))
 
 
+def _is_bare_incomplete(text: str) -> bool:
+    q = re.sub(r"[\s，,。！？!?]", "", text)
+    if len(q) <= 6:
+        return True
+    return bool(re.fullmatch(
+        r"(?:请问|请|帮我)?(?:这道题|这题|这个题|上面这题|它)?(?:该|要)?怎么(?:做|解|写|算|答)|"
+        r"(?:请|帮我)?(?:翻译|改错|赏析|配平)(?:一下)?(?:这句话|这个句子|化学方程式)?",
+        q,
+    ))
+
+
 def classify(ctx, d: AgentDecision):
     q = re.sub(r"\s+", "", ctx.question)
     if d.intent == "teacher" or d.question_type == "teacher_request":
@@ -159,10 +172,25 @@ def classify(ctx, d: AgentDecision):
         d = d.model_copy(update={"intent": "course", "question_type": "unknown"})
     if d.intent == "greeting":
         return d
-    if d.intent == "unable" or (d.suggested_action == "clarify" and d.intent == "course"):
+    if d.intent == "clarify":
+        # 模型已建议检索/通用解答，或题干完整且无明确缺失条件时，放行进入后续检索与策略判定，避免误拦。
+        if d.suggested_action in ("retrieve", "general_answer") and not d.missing_conditions:
+            dep = d.knowledge_dependency if d.knowledge_dependency != "unknown" else (
+                "independent" if d.suggested_action == "general_answer" else "preferred"
+            )
+            d = d.model_copy(update={"intent": "course", "knowledge_dependency": dep})
+        elif not d.missing_conditions and d.question_type != "incomplete" and not _is_bare_incomplete(ctx.question):
+            dep = d.knowledge_dependency if d.knowledge_dependency != "unknown" else "preferred"
+            d = d.model_copy(update={"intent": "course", "knowledge_dependency": dep})
+    if d.intent == "unable" or (d.suggested_action == "clarify" and d.intent == "course" and (d.missing_conditions or _is_bare_incomplete(ctx.question))):
         d = d.model_copy(update={"intent": "clarify"})
     if d.missing_conditions or d.question_type == "incomplete":
         return d.model_copy(update={"intent": "clarify"})
+    if (d.intent == "clarify" and d.can_answer_independently is True
+            and d.suggested_action == "general_answer"
+            and d.question_type in GENERAL | {"proof"}
+            and not MATERIAL.search(dependency(ctx)) and not PRIVATE.search(dependency(ctx))):
+        d = d.model_copy(update={"intent": "course"})
     if MATERIAL.search(dependency(ctx)) or PRIVATE.search(dependency(ctx)):
         return d.model_copy(update={"knowledge_dependency": "required"})
     if d.knowledge_dependency == "required" or d.question_type in ("document", "textbook"):

@@ -25,6 +25,7 @@ class ContextAndFormatTests(unittest.IsolatedAsyncioTestCase):
 
     def test_followup_cue_boundaries(self):
         for q in (
+            "它和完全归纳法有什么区别？",
             "第二步系数 2 怎么来的？",
             "那如果判别式小于 0 呢？",
             "把刚才的题改成减号呢",
@@ -47,6 +48,19 @@ class ContextAndFormatTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(standalone=q):
                 self.assertFalse(has_followup_cue(q))
+
+    def test_contradictory_clarification_decision(self):
+        from app.agents.policy import classify
+        from app.agents.state import DialogueContext
+
+        context = DialogueContext("s", 1, "g", "它和完全归纳法有什么区别？", ("math",), 100, "t",
+                                  history=("数学归纳法的一般步骤是什么？",))
+        decision = AgentDecision(intent="clarify", relation="follow_up", question_type="definition",
+                                 can_answer_independently=True, suggested_action="general_answer",
+                                 knowledge_dependency="preferred")
+        self.assertEqual(classify(context, decision).intent, "course")
+        missing = decision.model_copy(update={"missing_conditions": ["原句"]})
+        self.assertEqual(classify(context, missing).intent, "clarify")
 
     async def test_followup_not_wiped_when_model_says_new(self):
         turns = (
@@ -158,3 +172,76 @@ class ContextAndFormatTests(unittest.IsolatedAsyncioTestCase):
         result = await self.ask("掷骰子是什么事件？", self.model)
         self.assertEqual(result.answer_kind, "general")
         self.assertIn("不确定事件", result.message)
+
+    async def test_complete_question_not_blocked_by_false_clarify(self):
+        # 模型把完整问题误判成 clarify 且无 missing_conditions 时，应放行检索并可走通用解答
+        self.model.understand = AsyncMock(return_value=AgentDecision(
+            intent="clarify", question_type="explanation", suggested_action="clarify",
+            knowledge_dependency="unknown", can_answer_independently=None,
+        ))
+        self.model.draft_general = AsyncMock(return_value=GeneralDraft(
+            text="贝尔不等式实验通常由纠缠光子源、偏振分析器和符合计数器组成。"
+        ))
+        self.model.verify_general = AsyncMock(return_value=review("PASS"))
+        source = base.MockRetrieval()
+        source.search = AsyncMock(return_value=[])
+        result = await self.ask("请详细讲解量子纠缠的贝尔不等式实验装置。", self.model, source)
+        self.assertEqual(result.answer_kind, "general")
+        self.assertEqual(source.search.await_count, 2)
+
+    async def test_independent_general_skips_retrieval(self):
+        # 模型明确判定 independent + general_answer 时，可直接跳过检索
+        self.model.understand = AsyncMock(return_value=AgentDecision(
+            intent="course", question_type="explanation",
+            suggested_action="general_answer", knowledge_dependency="independent",
+            can_answer_independently=True,
+        ))
+        self.model.draft_general = AsyncMock(return_value=GeneralDraft(
+            text="贝尔不等式用于检验量子力学与局域隐变量理论的差异。"
+        ))
+        self.model.verify_general = AsyncMock(return_value=review("PASS"))
+        source = base.MockRetrieval()
+        source.search = AsyncMock(return_value=[])
+        result = await self.ask("请详细讲解量子纠缠的贝尔不等式实验装置。", self.model, source)
+        self.assertEqual(result.answer_kind, "general")
+        source.search.assert_not_awaited()
+
+    def test_verifier_messages_isolated_and_payload_defaults(self):
+        from app.providers.llm_model import Assessment
+        # Assessment / VerificationResult 不回放多轮对话角色，防止评审模型误续聊
+        msgs = self.model._build_messages("评审指令", {
+            "question": "q", "history": [{"role": "user", "content": "hi"}], "answer": "ans",
+        }, VerificationResult)
+        self.assertEqual([m["role"] for m in msgs], ["system", "user"])
+        self.assertEqual(msgs[0]["content"], "评审指令")
+        # 嵌套包裹与仅给 action+issues 的精简审核对象可安全解析
+        vr = parse_output('{"review":{"action":"PASS","issues":[]}}', VerificationResult)
+        self.assertTrue(can_publish(vr))
+        vr2 = parse_output('{"verdict":"REVISE","issues":["漏了验算"]}', VerificationResult)
+        self.assertFalse(can_publish(vr2))
+        self.assertEqual(vr2.action, "REVISE")
+        self.assertEqual(vr2.issues, ["漏了验算"])
+        # Assessment 也使用独立评审消息结构
+        amsgs = self.model._build_messages("证据判断", {"question": "q", "history": [{"role": "user", "content": "hi"}]}, Assessment)
+        self.assertEqual([m["role"] for m in amsgs], ["system", "user"])
+
+    async def test_dynamic_clarify_lists_missing_conditions(self):
+        self.model.understand = AsyncMock(return_value=AgentDecision(
+            intent="clarify", question_type="calculation", missing_conditions=["圆的半径", "圆心角"],
+        ))
+        result = await self.ask("求这个扇形的面积", self.model)
+        self.assertEqual(result.answer_kind, "clarify")
+        self.assertIn("圆的半径", result.message)
+        self.assertIn("圆心角", result.message)
+
+
+    def test_material_anchor_does_not_misjudge_general_usage(self):
+        from app.agents.policy import MATERIAL
+        # 「文言文中」「诗文中」等通用用法不应触发资料依赖
+        for q in ("文言文中之的用法有哪些", "古诗词中的常见意象", "英语中现在完成时的用法"):
+            with self.subTest(general=q):
+                self.assertIsNone(MATERIAL.search(q))
+        # 真正指向具体文本/段落的词仍应触发资料依赖
+        for q in ("课文中作者表达了什么", "原文中的句子", "本文的中心思想", "这段的作用"):
+            with self.subTest(anchor=q):
+                self.assertIsNotNone(MATERIAL.search(q))

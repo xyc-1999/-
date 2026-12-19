@@ -78,6 +78,20 @@ def _normalize_payload(payload: dict, schema) -> dict:
         for key in ("intent", "relation", "question_type", "knowledge_dependency", "suggested_action"):
             if isinstance(data.get(key), str):
                 data[key] = data[key].strip().lower()
+        # 枚举白名单：非法值降级到安全默认，避免 question_type 等偶发拼写偏差导致整次请求作废重试。
+        _enums = {
+            "intent": ("course", "greeting", "clarify", "unable", "teacher", "course"),
+            "relation": ("new", "follow_up", "supplement", "unknown", "unknown"),
+            "question_type": ("definition", "explanation", "formula", "calculation", "equation",
+                              "proof", "translation", "grammar", "comparison", "textbook", "document",
+                              "school", "incomplete", "teacher_request", "unknown", "unknown"),
+            "knowledge_dependency": ("independent", "preferred", "required", "unknown", "unknown"),
+            "suggested_action": ("retrieve", "general_answer", "clarify", "handoff", "greeting", "general_answer"),
+        }
+        for key, values in _enums.items():
+            if key in data and data[key] not in values[:-1]:
+                logger.warning("AgentDecision %s 非法枚举值 %r，降级为 %r", key, data[key], values[-1])
+                data[key] = values[-1]
         if data.get("missing_conditions") is None:
             data["missing_conditions"] = []
         elif isinstance(data.get("missing_conditions"), list):
@@ -85,12 +99,28 @@ def _normalize_payload(payload: dict, schema) -> dict:
         if data.get("standalone_question") is None:
             data["standalone_question"] = ""
     elif schema is VerificationResult:
+        if len(data) == 1:
+            only_val = next(iter(data.values()))
+            if isinstance(only_val, dict):
+                data = dict(only_val)
+        if "action" not in data and isinstance(data.get("verdict"), str):
+            data["action"] = data.pop("verdict")
         if isinstance(data.get("action"), str):
             data["action"] = data["action"].strip().upper()
         if "issues" in data and data["issues"] is None:
             data["issues"] = []
         elif isinstance(data.get("issues"), list):
             data["issues"] = [x.strip() for x in data["issues"] if isinstance(x, str) and x.strip()][:8]
+        # 当模型已输出合法 action 但省略部分冗余布尔位时，按 action 补全默认值，减少无效重试。
+        if data.get("action") in ("PASS", "REVISE", "CLARIFY", "HANDOFF"):
+            is_pass = data["action"] == "PASS"
+            data.setdefault("passed", is_pass)
+            data.setdefault("correct", is_pass)
+            data.setdefault("complete", is_pass)
+            data.setdefault("relevant", True)
+            data.setdefault("has_fabricated_source", False)
+            data.setdefault("has_unsupported_promise", False)
+            data.setdefault("issues", [])
     elif schema is Assessment:
         if isinstance(data.get("verdict"), str):
             data["verdict"] = data["verdict"].strip().lower()
@@ -203,8 +233,13 @@ class SiliconFlowModel:
 
         return await self.retry.call(schema.__name__, request)
 
-    def _build_messages(self, instruction, data):
-        """将多轮对话拆为原生 Chat Completions messages 数组，避免把历史压进单条 JSON。"""
+    def _build_messages(self, instruction, data, schema=None):
+        """对话节点使用原生多轮 messages；评审/证据判定节点使用独立系统指令与单条 JSON，防止模型误把评审当续聊。"""
+        if schema in (Assessment, VerificationResult):
+            return [
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+            ]
         messages = [{"role": "system", "content": ROLE + instruction}]
         body = dict(data)
         history = body.pop("history", None) or []
@@ -223,7 +258,7 @@ class SiliconFlowModel:
     async def _request(self, model, instruction, data, schema):
         payload = {
             "model": model,
-            "messages": self._build_messages(instruction, data),
+            "messages": self._build_messages(instruction, data, schema),
             "temperature": self.temperature if schema in (Answer, GeneralDraft) else 0,
             "response_format": {"type": "json_object"},
             "max_tokens": self.limit if schema in (Answer, GeneralDraft) else min(self.limit, 640),
@@ -243,10 +278,18 @@ class SiliconFlowModel:
             if response.status_code == 429:
                 raise RateLimited()
             response.raise_for_status()
-            choice = response.json()["choices"][0]
-            if choice["finish_reason"] != "stop":
+            body = response.json()
+            choice = body["choices"][0]
+            finish_reason = choice.get("finish_reason")
+            content = choice.get("message", {}).get("content")
+            if finish_reason != "stop":
+                # 区分截断 / 内容过滤 / 其它非正常结束，记录足够字段以便定位。
+                logger.warning(
+                    "SiliconFlow %s 非正常结束 finish_reason=%r content_len=%d content_head=%r",
+                    schema.__name__, finish_reason, len(content or ""), (content or "")[:160],
+                )
                 raise InvalidProviderResponse()
-            return parse_output(choice["message"]["content"], schema)
+            return parse_output(content, schema)
         except httpx.TimeoutException:
             raise ProviderTimeout() from None
         except httpx.HTTPStatusError as error:
@@ -258,12 +301,18 @@ class SiliconFlowModel:
             logger.warning("SiliconFlow 请求失败 %s", schema.__name__)
             raise ProviderUnavailable() from None
         except ValidationError as error:
-            logger.warning("%s validation: %s", schema.__name__, [
+            detail = [
                 (item["loc"][0] if item["loc"] and item["loc"][0] in schema.model_fields else "response",
-                 item["type"]) for item in error.errors(include_input=False)])
+                 item["type"], item.get("msg", "")[:120]) for item in error.errors(include_input=False)
+            ]
+            logger.warning("%s validation: %s", schema.__name__, detail)
             raise InvalidProviderResponse() from None
-        except (KeyError, IndexError, TypeError, ValueError):
-            logger.warning("SiliconFlow 输出格式无效 %s", schema.__name__)
+        except json.JSONDecodeError as error:
+            # 正文 JSON 解析失败（非法单反斜杠已尽力修复仍失败），记录原始片段定位。
+            logger.warning("SiliconFlow %s JSON 解析失败: %s", schema.__name__, str(error)[:200])
+            raise InvalidProviderResponse() from None
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            logger.warning("SiliconFlow %s 输出格式无效: %s %r", schema.__name__, type(error).__name__, str(error)[:200])
             raise InvalidProviderResponse() from None
 
     async def understand(self, context):
