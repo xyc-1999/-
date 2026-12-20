@@ -22,6 +22,8 @@ wsl -d Ubuntu-24.04 -u root -- docker compose -p edu-rag-milvus -f deploy/milvus
 
 等待 Milvus 就绪。它提供根项目需要的外部网络 `milvus`。即使问答使用模拟检索，完整部署中的 `kb-worker` 启动时也会连接 Milvus。
 
+> **Windows WSL2 防休眠提示**：若没有前台 WSL 会话，WSL2 在闲置十几秒后可能自动挂起并停止 Docker，导致前端代理 `127.0.0.1:8901` 报 `ECONNREFUSED` / `500`。测试期间建议另开一个 PowerShell 窗口运行 `wsl -d Ubuntu-24.04 -u root -- sleep infinity` 保持 WSL2 在线，测试结束后关闭即可。
+
 ```powershell
 wsl -d Ubuntu-24.04 -u root -- docker compose build api
 wsl -d Ubuntu-24.04 -u root -- docker compose up -d --no-build

@@ -30,3 +30,4 @@
 - 导数问题曾在生成正文时超时。正文使用单独的读取超时，仍受总时限约束。一般解法题优先识别题型，避免误索取具体题干。
 - “一道例题加以证明”未匹配举例规则，完整方程也可能被上轮澄清影响。扩展追问表达并识别独立方程。用[路由测试](../prototype/api/tests/test_routing.py)模拟空检索与复核，检查换题、残缺等式和多变量边界。
 - 针对小模型在多轮追问中容易误判 `new` 并丢失上下文的问题，现已改为原生多轮 `messages` 传递历史，新增 `standalone_question` 独立问句改写（记录在执行日志的 `standalone` 字段中）与 `has_followup_cue` 防误清保护，并完善了结构化输出容错解析与单条消息首尾保留截断，详见[上下文与格式测试](../prototype/api/tests/test_context_and_format.py)。
+- 针对真实日志中暴露的完整问题被误拦 `clarify`、评审节点 83% 格式重试及模板占位符复读问题，现已隔离 `Assessment`/`VerificationResult` 的评审消息、增加 `independent` 直答通用解答路径、拆分 `verify_answer` 本地拒绝原因日志、增加 `AgentDecision` 枚举降级告警与 `_PLACEHOLDER_ECHO` 占位词拦截。详见[自主路由与防幻觉优化说明](agent-routing-and-hallucination-optimization.md)。

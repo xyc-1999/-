@@ -34,7 +34,7 @@
 
 | 目标 | 入口 |
 | --- | --- |
-| 了解需求与实现 | [产品需求](智能问答系统.md) · [技术文档](docs/intelligent-qa-technical-design.md) |
+| 了解需求与实现 | [产品需求](智能问答系统.md) · [技术文档](docs/intelligent-qa-technical-design.md) · [演进计划](docs/architecture-roadmap.md) |
 | 修改页面 | [前端联调](prototype/web/README.md) · [页面源码](prototype/web/src/pages/) |
 | 调试后端 | [依赖安装](docs/dependency-installation.md) · [接口索引](docs/backend-api-declarations.md) · [测试指南](docs/backend-development-report.md) |
-| 排查回答与转接 | [Agent 执行记录](docs/agent-policy-implementation.md) · [分流案例](docs/agent-decision-upgrade.md) |
+| 排查回答与转接 | [Agent 执行记录](docs/agent-policy-implementation.md) · [分流案例](docs/agent-decision-upgrade.md) · [路由与防幻觉优化](docs/agent-routing-and-hallucination-optimization.md) |
