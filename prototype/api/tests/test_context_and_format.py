@@ -245,3 +245,123 @@ class ContextAndFormatTests(unittest.IsolatedAsyncioTestCase):
         for q in ("课文中作者表达了什么", "原文中的句子", "本文的中心思想", "这段的作用"):
             with self.subTest(anchor=q):
                 self.assertIsNotNone(MATERIAL.search(q))
+
+    async def test_old_session_history_does_not_force_clarify_on_independent_question(self):
+        history = ("请结合课本例题讲解一下",)
+        conversation = (
+            ("user", "请结合课本例题讲解一下"),
+            ("assistant", "请补充题干和已知条件。如需按教材讲解，请附上相关原文。"),
+        )
+        cases = (
+            (
+                "required_with_explanation",
+                AgentDecision(
+                    intent="course",
+                    relation="new",
+                    question_type="explanation",
+                    knowledge_dependency="required",
+                    can_answer_independently=False,
+                    suggested_action="retrieve",
+                    query="贝尔不等式 实验装置",
+                ),
+                0,
+            ),
+            (
+                "unknown_relation_with_textbook",
+                AgentDecision(
+                    intent="course",
+                    relation="unknown",
+                    question_type="textbook",
+                    knowledge_dependency="required",
+                    can_answer_independently=False,
+                    suggested_action="retrieve",
+                    query="贝尔不等式 实验装置",
+                ),
+                1,
+            ),
+        )
+        for name, decision, clarify_count in cases:
+            with self.subTest(case=name):
+                self.actions = base.Actions()
+                self.model.understand = AsyncMock(return_value=decision)
+                self.model.draft_general = AsyncMock(return_value=GeneralDraft(
+                    text="贝尔不等式实验通常由纠缠光子源、偏振分析器和符合计数器组成。"
+                ))
+                self.model.verify_general = AsyncMock(return_value=review("PASS"))
+                source = base.MockRetrieval()
+                source.search = AsyncMock(return_value=[])
+                result = await self.ask(
+                    "请详细讲解量子纠缠的贝尔不等式实验装置。",
+                    self.model,
+                    source,
+                    subject_scope=("english",),
+                    history=history,
+                    conversation=conversation,
+                    clarification_count=clarify_count,
+                )
+                self.assertEqual(result.answer_kind, "general")
+                self.assertEqual(self.actions.requests, [])
+
+    def test_decide_answer_strategy_only_locks_clarify_with_material_anchor(self):
+        from app.agents.policy import decide_answer_strategy
+        from app.agents.state import DialogueContext
+
+        old_history = ("请结合课本例题讲解一下",)
+        ctx = DialogueContext(
+            "s", 1, "g",
+            "请详细讲解量子纠缠的贝尔不等式实验装置。",
+            ("english",), 100, "t",
+            history=old_history,
+        )
+        for qtype in ("explanation", "textbook", "unknown"):
+            with self.subTest(polluted_qtype=qtype):
+                decision = AgentDecision(
+                    intent="course",
+                    relation="unknown",
+                    question_type=qtype,
+                    knowledge_dependency="required",
+                    can_answer_independently=False,
+                    suggested_action="retrieve",
+                )
+                self.assertEqual(
+                    decide_answer_strategy(ctx, decision, "no_matching_knowledge", True),
+                    "general",
+                )
+
+        # 安全边界：真正命中材料锚点、追问继承、澄清补充、缺失条件或裸残缺短句必须仍返回 clarify
+        boundary_cases = (
+            (
+                "current_material",
+                DialogueContext("s", 1, "g", "请按课本第32页讲解贝尔不等式", ("math",), 100, "t"),
+                AgentDecision(intent="course", question_type="explanation", knowledge_dependency="preferred"),
+            ),
+            (
+                "followup_inherits_material",
+                DialogueContext("s", 1, "g", "那下一题呢", ("math",), 100, "t", history=("课本第3页",)),
+                AgentDecision(intent="course", relation="follow_up", question_type="explanation", knowledge_dependency="preferred"),
+            ),
+            (
+                "clarify_supplement_inherits_material",
+                DialogueContext(
+                    "s", 1, "g", "人教版必修一", ("math",), 100, "t",
+                    history=("课本第32页例题",), clarification_count=1,
+                ),
+                AgentDecision(intent="course", relation="supplement", question_type="explanation", knowledge_dependency="preferred"),
+            ),
+            (
+                "missing_conditions",
+                DialogueContext("s", 1, "g", "求这个扇形的面积是多少", ("math",), 100, "t"),
+                AgentDecision(intent="course", question_type="calculation", missing_conditions=["圆的半径"]),
+            ),
+            (
+                "bare_incomplete",
+                DialogueContext("s", 1, "g", "这题怎么做", ("math",), 100, "t"),
+                AgentDecision(intent="course", question_type="explanation", knowledge_dependency="required", can_answer_independently=False),
+            ),
+        )
+        for name, bctx, bdec in boundary_cases:
+            with self.subTest(boundary=name):
+                self.assertEqual(
+                    decide_answer_strategy(bctx, bdec, "no_matching_knowledge", True),
+                    "clarify",
+                )

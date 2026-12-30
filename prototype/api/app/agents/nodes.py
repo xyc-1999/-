@@ -121,7 +121,7 @@ class AgentNodes:
             prompt = "请说明你想了解的知识点，或补充需要参考的资料。"
         ctx = state["context"]
         decision = state["decision"]
-        if decision.knowledge_dependency == "required" or MATERIAL.search(dependency(ctx)) or decision.question_type in ("textbook", "document"):
+        if decision.knowledge_dependency == "required" or MATERIAL.search(dependency(ctx, decision)) or decision.question_type in ("textbook", "document"):
             prompt = ("请补充指定教材的书名、版本和页码，或贴出相关原文。" if not ctx.clarification_count
                       else "请贴出要讲解的原文或完整例题，以便核对。")
         elif decision.question_type == "translation":
@@ -130,12 +130,12 @@ class AgentNodes:
             prompt = "请补充完整的式子、已知条件和要求解或证明的内容。"
         elif decision.question_type == "grammar":
             prompt = "请发来需要分析或改写的完整句子。"
-        if re.search(r"配平", ctx.question) and not MATERIAL.search(dependency(ctx)):
+        if re.search(r"配平", ctx.question) and not MATERIAL.search(dependency(ctx, decision)):
             prompt = "请写出反应物和生成物的化学式，方便逐项核对原子数。"
-        elif re.search(r"赏析|阅读理解|修辞手法", ctx.question) and not MATERIAL.search(dependency(ctx)):
+        elif re.search(r"赏析|阅读理解|修辞手法", ctx.question) and not MATERIAL.search(dependency(ctx, decision)):
             prompt = "请贴出需要分析的句子或段落。"
         missing = " ".join(decision.missing_conditions + state.get("issues", []))
-        if not MATERIAL.search(dependency(ctx)):
+        if not MATERIAL.search(dependency(ctx, decision)):
             if decision.missing_conditions:
                 items = "、".join(x.strip() for x in decision.missing_conditions[:4] if x.strip())
                 if items:

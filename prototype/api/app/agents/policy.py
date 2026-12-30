@@ -108,18 +108,42 @@ def linear_equation(text):
     return None
 
 
-def dependency(ctx):
+def dependency(ctx, decision: AgentDecision | None = None):
     q = re.sub(r"\s+", "", ctx.question)
     if linear_equation(ctx.question):
         return q
-    if ctx.clarification_count and re.match(r"(?:老师[，,]?)?(?:什么是|如何理解|解释|翻译|请翻译|解方程|计算)", q):
+    if ctx.clarification_count and re.match(
+        r"(?:老师[，,]?)?(?:什么是|如何理解|解释|讲解|请(?:详细)?讲解|介绍|简述|翻译|请翻译|解方程|计算)", q
+    ):
         return q
     if follow_up(q):
         return topic(ctx.history) + q
-    follow = ctx.clarification_count or has_followup_cue(q)
-    if follow:
+    # 仅在当前原话含明显追问/指代线索，或处于澄清中且未排除 supplement 时，才继承上文材料依赖。
+    if has_followup_cue(q):
+        q = "".join(ctx.history[-2:]) + q
+    elif ctx.clarification_count and (decision is None or decision.relation == "supplement"):
         q = "".join(ctx.history[-2:]) + q
     return re.sub(r"\s+", "", q)
+
+
+def _has_material_anchor(ctx, decision: AgentDecision | None = None) -> bool:
+    """判断当前问题（或明确追问/澄清补充继承的上文）是否命中教材/材料或校务私有词。"""
+    scope = dependency(ctx, decision)
+    return bool(MATERIAL.search(scope) or PRIVATE.search(scope))
+
+
+def _is_mock_textbook_only(d: AgentDecision) -> bool:
+    """识别 MockModel 返回的纯教材占位决策（未填任何 LLM 语义分类字段），避免破坏模拟模式契约。"""
+    return (
+        d.knowledge_dependency == "required"
+        and d.question_type == "unknown"
+        and d.can_answer_independently is None
+        and d.suggested_action is None
+        and d.relation == "unknown"
+        and not d.general
+        and not d.standalone_question
+        and not d.reason
+    )
 
 
 def concept_request(ctx):
@@ -186,15 +210,26 @@ def classify(ctx, d: AgentDecision):
         d = d.model_copy(update={"intent": "clarify"})
     if d.missing_conditions or d.question_type == "incomplete":
         return d.model_copy(update={"intent": "clarify"})
+    has_anchor = _has_material_anchor(ctx, d)
     if (d.intent == "clarify" and d.can_answer_independently is True
             and d.suggested_action == "general_answer"
             and d.question_type in GENERAL | {"proof"}
-            and not MATERIAL.search(dependency(ctx)) and not PRIVATE.search(dependency(ctx))):
+            and not has_anchor):
         d = d.model_copy(update={"intent": "course"})
-    if MATERIAL.search(dependency(ctx)) or PRIVATE.search(dependency(ctx)):
+    if has_anchor:
         return d.model_copy(update={"knowledge_dependency": "required"})
-    if d.knowledge_dependency == "required" or d.question_type in ("document", "textbook"):
+    if _is_mock_textbook_only(d):
         return d
+    if d.intent == "course" and not _is_bare_incomplete(ctx.question):
+        updates = {}
+        if d.knowledge_dependency == "required":
+            updates["knowledge_dependency"] = "preferred"
+        if d.question_type in ("document", "textbook"):
+            updates["question_type"] = "explanation"
+        if d.can_answer_independently is False:
+            updates["can_answer_independently"] = True
+        if updates:
+            d = d.model_copy(update=updates)
     kind = next((k for k, pattern in PATTERNS if re.search(pattern, q)), None)
     if kind == "comparison" and d.intent == "clarify" and re.search(r".{2,}(?:和|与).{2,}", q):
         d = d.model_copy(update={"intent": "course"})
@@ -208,16 +243,30 @@ def decide_answer_strategy(ctx, decision, verdict, enabled):
         return "textbook"
     if verdict not in ("insufficient_evidence", "no_matching_knowledge", "irrelevant"):
         return "handoff"
-    if (decision.knowledge_dependency == "required" or decision.missing_conditions
-            or decision.question_type in ("document", "textbook", "incomplete")
-            or MATERIAL.search(dependency(ctx)) or PRIVATE.search(dependency(ctx))):
+    has_anchor = _has_material_anchor(ctx, decision)
+    if (has_anchor or decision.missing_conditions
+            or decision.question_type == "incomplete"
+            or _is_mock_textbook_only(decision)):
+        return "clarify"
+    if _is_bare_incomplete(ctx.question) and (
+        decision.knowledge_dependency == "required"
+        or decision.question_type in ("document", "textbook")
+        or decision.can_answer_independently is False
+    ):
         return "clarify"
     if not enabled or not ctx.subject_scope or decision.intent != "course":
         return "handoff"
-    if decision.can_answer_independently is False:
-        return "clarify"
     if decision.question_type in GENERAL or (
-        decision.question_type == "unknown" and (decision.general or decision.can_answer_independently)
+        decision.question_type in ("unknown", "document", "textbook")
+        and (
+            decision.general
+            or decision.can_answer_independently is True
+            or (not _is_bare_incomplete(ctx.question) and (
+                decision.knowledge_dependency == "required"
+                or decision.can_answer_independently is False
+                or decision.question_type in ("document", "textbook")
+            ))
+        )
     ):
         return "general"
     if decision.question_type == "proof" and decision.knowledge_dependency == "independent":

@@ -17,7 +17,7 @@ CLASSIFY = """结合当前问题和最近对话分类，不解题。只在学生
 - 若问题属于课内知识点、古诗文、语法或概念，适合优先对照教材作答，用 knowledge_dependency="preferred"、suggested_action="retrieve"；
 - 若问题是完整自足的通用知识、跨学科科普、独立计算或翻译，无需查教材即可准确解答，用 knowledge_dependency="independent"、suggested_action="general_answer"、can_answer_independently=true；
 - 只有题干确实残缺（如“这题怎么做”或缺少待分析原句/已知数据）时才用 intent="clarify"，并在 missing_conditions 列出缺失项；完整明确的问题严禁用 clarify 拒答。
-完整等式只有一个未知数时，即使省略“解方程”，也可默认求该未知数。新题不继承旧题缺失条件。
+完整等式只有一个未知数时，即使省略“解方程”，也可默认求该未知数。新题不继承旧题缺失条件，也不继承旧对话中的教材/课本依赖要求。
 要求举例说明上次回答时，若主题明确，可自行构造示例，不要求学生提供例题。
 询问某类题的一般解法时直接讲步骤，无需具体题干。真正缺题干用 clarify，missing_conditions 仅列缺少的条件，不重复索取已有内容。
 relation 限 new（独立新题）、follow_up（追问）、supplement（补充条件）、unknown（不明确）。
