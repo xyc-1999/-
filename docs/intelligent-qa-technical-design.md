@@ -1,6 +1,6 @@
 # 知问学堂技术文档
 
-[项目首页](../README.md) · [部署指南](backend-deployment.md) · [接口索引](backend-api-declarations.md)
+[项目首页](../README.md) · [部署与配置](deployment-and-config.md) · [接口与测试](backend-api-and-testing.md)
 
 ## 1. 一次提问经过哪些服务
 
@@ -53,14 +53,14 @@ flowchart TD
     R -->|异常但明确可独立解答且无候选| V
 ```
 
-- 硅基流动模式先区分追问与换题。举例追问沿用最近主题；整句可识别的一元一次方程按独立新题处理，跳过模型分类，仍需检索、生成与复核。见[分流示例](agent-decision-upgrade.md)。
-- 分类节点不提前拦截题干完整的学科问题：模型返回 `suggested_action="general_answer"` 且 `knowledge_dependency="independent"`（不涉及指定教材/校务）时，可直接跳过检索进入通用解答与复核；否则先检索知识库。详见[自主路由与防幻觉优化说明](agent-routing-and-hallucination-optimization.md)。
+- 硅基流动模式先区分追问与换题。举例追问沿用最近主题；整句可识别的一元一次方程按独立新题处理，跳过模型分类，仍需检索、生成与复核。见[分流示例](agent-routing-and-troubleshooting.md#11-基础分流检查案例)。
+- 分类节点不提前拦截题干完整的学科问题：模型返回 `suggested_action="general_answer"` 且 `knowledge_dependency="independent"`（不涉及指定教材/校务）时，可直接跳过检索进入通用解答与复核；否则先检索知识库。详见[自主路由与防幻觉优化记录](agent-routing-and-troubleshooting.md#32-自主路由与防幻觉机制优化2026-12-19)。
 - 评审与证据评估节点（`Assessment`、`VerificationResult`）使用独立系统指令与单条 JSON 输入，不回放多轮聊天记录或助手人设，并拦截占位词复读等异常草稿。
 - 默认最多检索两轮，按版本和片段 ID 去重，数字页码请求扩大向量候选范围至至少 20 条的检索上限，先筛页码，再取最多五条送审。澄清最多两轮，每次发出提示后等待学生下一条消息。
 - 通用解答要求有可用学科范围、题意完整且策略允许。翻译、定义和计算等题可以进入复核。通用答案没有教材引用。指定页码或原文缺失时不能用通用答案替代。
-- 分类和通用初稿在格式错误或读取超时后可尝试有限的本地兜底，候选仍要复核。无法恢复的服务异常或任务超时会返回 failed，学生可重试或主动转接。详见[提示词与复核动作](agent-prompts.md)。转接未获确认时返回 `handoff_failed`。可在管理端按生成任务查看[节点记录](agent-policy-implementation.md)。
+- 分类和通用初稿在格式错误或读取超时后可尝试有限的本地兜底，候选仍要复核。无法恢复的服务异常或任务超时会返回 failed，学生可重试或主动转接。详见[提示词与复核动作](agent-prompts.md)。转接未获确认时返回 `handoff_failed`。可在管理端按生成任务查看[节点记录](agent-routing-and-troubleshooting.md#2-管理端执行记录与故障排查)。
 
-独立新题在分类后清除本轮旧上下文及澄清次数；追问与补充保留原生多轮对话历史，由分类节点生成消除指代的 `standalone_question` 供检索与生成使用，并结合追问线索防止误清空。后续演进规划（含三层长对话记忆与智能教师转接分诊）见[架构演进与迭代计划](architecture-roadmap.md)。详见[多学科答疑改动与验证](multisubject-routing.md)与[提示词与复核动作](agent-prompts.md)。
+独立新题在分类后清除本轮旧上下文及澄清次数；追问与补充保留原生多轮对话历史，由分类节点生成消除指代的 `standalone_question` 供检索与生成使用，并结合追问线索防止误清空。后续演进规划（含三层长对话记忆与智能教师转接分诊）见[架构演进与迭代计划](architecture-roadmap.md)。详见[多学科路由与排查记录](agent-routing-and-troubleshooting.md)与[提示词与复核动作](agent-prompts.md)。
 
 ## 3. 教材如何进入检索范围
 

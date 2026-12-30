@@ -27,7 +27,7 @@
 
 ## 分类与复核的区别
 
-分类字段 relation 表示 new（独立新题）、follow_up（追问）、supplement（补充）或 unknown（未确定）。见[多学科验证记录](multisubject-routing.md)。
+分类字段 relation 表示 new（独立新题）、follow_up（追问）、supplement（补充）或 unknown（未确定）。见[多学科路由与验证记录](agent-routing-and-troubleshooting.md#31-多学科路由与页码预筛2026-12-17)。
 
 分类示例使用“怎样区分比喻和拟人？”。
 
@@ -57,7 +57,7 @@
 - 检索服务异常时，只有明确独立、符合通用条件且尚无候选的题可继续通用解答。其他情况提示重试。模型超时、限流或格式错误达到重试上限后返回失败，学生可以自行选择转接。
 - 审核使用单独请求，且与生成节点隔离系统指令；推荐在 `.env` 中将生成与复核拆分为不同模型（如 `Qwen/Qwen2.5-32B-Instruct` 生成 + `deepseek-ai/DeepSeek-V3` 复核）以减少自审偏见。复核无法保证所有事实和计算都正确。建议用固定样例和实际授权教材分别验证。
 
-修改提示词时同步检查[分类结构](../prototype/api/app/agents/state.py)、[复核结构](../prototype/api/app/agents/verifier.py)和[路由测试](../prototype/api/tests/test_routing.py)。字段与枚举需要一致。重建并更新 worker 后，按[测试指南](backend-development-report.md)验证正常、追问、转接和故障路径。
+修改提示词时同步检查[分类结构](../prototype/api/app/agents/state.py)、[复核结构](../prototype/api/app/agents/verifier.py)和[路由测试](../prototype/api/tests/test_routing.py)。字段与枚举需要一致。重建并更新 worker 后，按[测试指南](backend-api-and-testing.md)验证正常、追问、转接和故障路径。
 
 
 ## 结构化输出与兜底

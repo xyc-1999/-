@@ -2,7 +2,7 @@
 
 学生课后遇到难题时，往往既想知道解题思路，也想找到课本里的依据。教师接手时，则需要知道学生问过什么、卡在哪一步。**知问学堂（edu_rag）** 把 AI 答疑、教材引用和教师回复放在同一段对话里，学生可以沿着原问题继续追问。
 
-[快速部署](docs/backend-deployment.md) · [技术架构](docs/intelligent-qa-technical-design.md) · [教材导入](docs/knowledge-base.md) · [账号管理](docs/account-management.md)
+[快速部署](docs/deployment-and-config.md) · [技术架构](docs/intelligent-qa-technical-design.md) · [教材导入](docs/knowledge-base.md) · [账号与权限](docs/accounts-and-auth.md)
 
 ## 一次答疑如何进行
 
@@ -26,9 +26,9 @@
 
 项目使用 Vue 3 和 JavaScript 构建页面，FastAPI 提供接口，LangGraph 编排答疑。MySQL 保存业务数据，Redis Streams 传递任务，Milvus 用于教材向量检索。
 
-1. 按[部署指南](docs/backend-deployment.md)准备环境、启动服务并初始化账号。默认模拟模式可体验问答和教师接管，无需模型密钥。
-2. 打开[登录页](http://127.0.0.1:5173/#/login)，按[首次登录说明](docs/account-login.md)修改初始密码。系统根据账号角色进入工作台。
-3. 要使用自己的教材，先按[环境配置](docs/environment-configuration.md)启用硅基流动和 Milvus，再由管理员[预览分片并审核发布](docs/knowledge-base.md)。仅上传文件不会让它出现在回答里。
+1. 按[部署与配置指南](docs/deployment-and-config.md)准备环境、启动服务并初始化账号。默认模拟模式可体验问答和教师接管，无需模型密钥。
+2. 打开[登录页](http://127.0.0.1:5173/#/login)，按[首次登录说明](docs/accounts-and-auth.md)修改初始密码。系统根据账号角色进入工作台。
+3. 要使用自己的教材，先按[环境配置](docs/deployment-and-config.md#2-环境配置与硅基流动接入)启用硅基流动和 Milvus，再由管理员[预览分片并审核发布](docs/knowledge-base.md)。仅上传文件不会让它出现在回答里。
 
 ## 开发入口
 
@@ -36,5 +36,5 @@
 | --- | --- |
 | 了解需求与实现 | [产品需求](智能问答系统.md) · [技术文档](docs/intelligent-qa-technical-design.md) · [演进计划](docs/architecture-roadmap.md) |
 | 修改页面 | [前端联调](prototype/web/README.md) · [页面源码](prototype/web/src/pages/) |
-| 调试后端 | [依赖安装](docs/dependency-installation.md) · [接口索引](docs/backend-api-declarations.md) · [测试指南](docs/backend-development-report.md) |
-| 排查回答与转接 | [Agent 执行记录](docs/agent-policy-implementation.md) · [分流案例](docs/agent-decision-upgrade.md) · [路由与防幻觉优化](docs/agent-routing-and-hallucination-optimization.md) |
+| 调试后端 | [依赖安装](docs/deployment-and-config.md#1-依赖安装与清单) · [接口索引与测试指南](docs/backend-api-and-testing.md) |
+| 排查回答与转接 | [路由案例、执行排查与优化记录](docs/agent-routing-and-troubleshooting.md) · [提示词与转接规则](docs/agent-prompts.md) |

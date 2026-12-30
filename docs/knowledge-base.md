@@ -14,7 +14,7 @@
 
 ## 本地启动
 
-先按[部署指南](backend-deployment.md)启动 Milvus 和应用服务。
+先按[部署与配置指南](deployment-and-config.md)启动 Milvus 和应用服务。
 
 启用真实教材检索时设置 MODEL_PROVIDER=openai_compatible、RETRIEVAL_PROVIDER=milvus、EMBEDDING_PROVIDER=openai_compatible。使用 .env 的硅基流动配置。Milvus 地址在容器内由 Compose 覆盖。首次启动 KB Worker 创建数据库和集合。集合描述保存构建配置哈希，切换嵌入模型、维度或分片规则时需要新集合，重新入库和审核。当前尚无跨集合自动迁移工具。
 
@@ -37,4 +37,4 @@ MySQL 保存原文件、任务、分片及版本发布记录。Redis stream:kb �
 
 ## 教材更新后的检索验证
 
-MinerU 解析后清理表格标签、保留行和上下标，按定义、定理、学习任务等边界分片。旧版不自动重算。需要应用新版清洗时上传新版本，预览并审核公式和页码后再发布。两轮检索最多保留五条去重结果。管理员可在管理工作台的 Agent 执行记录检查 retrieve 和 assess_evidence，详见[运行记录说明](agent-policy-implementation.md)。
+MinerU 解析后清理表格标签、保留行和上下标，按定义、定理、学习任务等边界分片。旧版不自动重算。需要应用新版清洗时上传新版本，预览并审核公式和页码后再发布。两轮检索最多保留五条去重结果。管理员可在管理工作台的 Agent 执行记录检查 retrieve 和 assess_evidence，详见[运行记录与排查说明](agent-routing-and-troubleshooting.md#2-管理端执行记录与故障排查)。
