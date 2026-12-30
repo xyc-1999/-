@@ -17,11 +17,13 @@ class RetryBudget:
         self.base = max(0, float(env.get("MODEL_RETRY_BASE_SECONDS", 1)))
         self.trace = None
         self.deadline = float("inf")
+        self.last_usage = None
 
     async def call(self, name, request):
         invalid = False
         while True:
             start = monotonic()
+            self.last_usage = None
             try:
                 value = await request()
             except ProviderUnavailable as error:
@@ -33,12 +35,13 @@ class RetryBudget:
                 retry = retry and self.left > 0 and asyncio.get_running_loop().time()+delay < self.deadline
                 if self.trace:
                     self.trace.add(name, start, "retry" if retry else "failed",
-                                   getattr(error, "code", type(error).__name__))
+                                   getattr(error, "code", type(error).__name__),
+                                   **(self.last_usage or {}))
                 if not retry:
                     raise
                 self.left -= 1
                 await asyncio.sleep(delay)
             else:
                 if self.trace:
-                    self.trace.add(name, start, "ok")
+                    self.trace.add(name, start, "ok", **(self.last_usage or {}))
                 return value

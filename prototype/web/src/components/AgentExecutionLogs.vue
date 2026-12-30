@@ -51,6 +51,9 @@ onMounted(()=>load())
   <ol v-if="selected===r.generation_id">
    <li v-for="s in steps" :key="s.id">
     <b>{{names[s.node_name]||s.node_name}}</b> · 第 {{s.attempt}} 次 · {{s.duration_ms}} ms · {{status[s.status]||s.status}} {{s.reason_code}}
+    <span v-if="s.details?.total_tokens" class="tok-pill">
+     Token {{s.details.prompt_tokens}} + {{s.details.answer_tokens}} = {{s.details.total_tokens}} · ¥{{Number(s.details.estimated_total_cost_cny||0).toFixed(6)}} ({{s.details.token_source}})
+    </span>
     <div v-if="s.details.chunks">命中 {{s.details.chunks.length}} 个分片</div>
     <code v-if="Object.keys(s.details).length">{{JSON.stringify(s.details)}}</code>
    </li>
@@ -63,5 +66,6 @@ onMounted(()=>load())
 .traces input{flex:1;min-width:12rem}
 .entry{width:100%;padding:12px 0;text-align:left;border-bottom:1px solid #e5e7eb}
 code{display:block;font-size:12px;overflow-wrap:anywhere;color:#59647c}
+.tok-pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#f0ecff;color:#5939cf;font-size:12px}
 li{padding:6px}
 </style>

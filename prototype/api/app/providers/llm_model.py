@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..agents.verifier import VerificationResult
 from ..services.model_retry import RetryBudget, RequestFailure
+from ..services.token_observer import build_call_cost_summary
 from ..agents.policy import independent_task, concept_request, follow_up, has_followup_cue, linear_equation, topic
 from ..agents.prompts import ROLE, CLASSIFY, ASSESS, TEXTBOOK, GENERAL, REVIEW, MATH_GUIDANCE
 from ..agents.nodes import pure_greeting
@@ -203,6 +204,7 @@ def create_model(env):
 
 class SiliconFlowModel:
     def __init__(self, env):
+        self.env = env
         self.key = (env.get("MODEL_API_KEY") or env.get("SILICONFLOW_API_KEY") or "").strip()
         self.base = env.get("MODEL_BASE_URL", "").rstrip("/")
         self.chat = env.get("LLM_CHAT_MODEL", "").strip()
@@ -282,6 +284,13 @@ class SiliconFlowModel:
             choice = body["choices"][0]
             finish_reason = choice.get("finish_reason")
             content = choice.get("message", {}).get("content")
+            self.retry.last_usage = build_call_cost_summary(
+                model=model,
+                messages=payload["messages"],
+                output_text=content if isinstance(content, str) else "",
+                payload=body,
+                env=self.env,
+            )
             if finish_reason != "stop":
                 # 区分截断 / 内容过滤 / 其它非正常结束，记录足够字段以便定位。
                 logger.warning(

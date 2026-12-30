@@ -1,5 +1,6 @@
 <script setup>
 import AgentExecutionLogs from '../components/AgentExecutionLogs.vue'
+import TokenDashboard from '../components/TokenDashboard.vue'
 import BulkAccounts from '../components/BulkAccounts.vue'
 import RegistrationDesk from '../components/RegistrationDesk.vue'
 import UserManagement from '../components/UserManagement.vue'
@@ -9,12 +10,13 @@ import {ElMessage,ElTable,ElTableColumn} from 'element-plus'
 import {api,post,report} from '../api/client'
 import {labels} from '../api/contracts'
 import {useStore} from '../stores'
-const revision=ref(0)
+const revision=ref(0),tokenBoard=ref()
 const store=useStore(),metrics=ref(),health=ref([]),subjects=ref(store.subjects.map(s=>({...s,enabled:true}))),code=ref(''),name=ref(''),log=ref(),working=ref(false)
 let timer
 async function refresh(){
 health.value=await Promise.all(['live','ready'].map(k=>api('/health/'+k).then(r=>r.status).catch(()=> '检查失败')))
 metrics.value=await api('/admin/metrics')
+tokenBoard.value?.load?.()
 }
 async function save(s,enabled){
 const fields={enabled,name:s?.name||name.value.trim(),sort_order:s?.sort_order??0}
@@ -40,6 +42,7 @@ onUnmounted(()=>clearInterval(timer))
 <p>服务存活：{{health[0]==='live'?'正常':health[0]}}　服务就绪：{{health[1]==='ready'?'正常':health[1]}}</p>
 <div v-if="metrics"><p v-for="(rows,k) in metrics">{{k==='generations'?'AI 任务':'教师答疑'}} · 共 {{rows.reduce((n,r)=>n+Number(r.count),0)}} 条　<span v-for="r in rows">{{labels[r.status]||r.status}} {{r.count}}　</span></p>生成失败 {{metrics.generations.find(r=>r.status==='failed')?.count||0}} 次</div>
 <p class="row"><button class="pill" :disabled="working" @click="exportLog">导出脱敏日志</button><a v-if="log?.download_url" :href="log.download_url" download>下载日志</a>{{labels[log?.status]}}</p></section>
+<TokenDashboard ref="tokenBoard"/>
 <section><h3>学科管理</h3>
 <el-table :data="subjects"><el-table-column prop="code" label="编码"/><el-table-column label="名称" min-width="135"><template #default="{row}"><input aria-label="名称" v-model="row.name" maxlength="128"/></template></el-table-column><el-table-column label="排序" width="100"><template #default="{row}"><input aria-label="排序" type="number" v-model.number="row.sort_order"/></template></el-table-column><el-table-column label="操作" width="150"><template #default="{row}"><button @click="save(row,!!row.enabled)">保存</button><button @click="save(row,!row.enabled)">{{row.enabled?'停用':'启用'}}</button></template></el-table-column></el-table>
 <p class="row multi"><input placeholder="学科编码" v-model="code" maxlength="64"><input placeholder="新学科名称" v-model="name" maxlength="128"><button class="primary" :disabled="!code.trim()||!name.trim()" @click="save(null,true)">新增学科</button><button :disabled="!code.trim()" @click="save(null,null)">按编码重新启用</button></p>
