@@ -20,18 +20,18 @@ async def dispatch():
         try:
             async with engine.begin() as c:
                 expired = await rows(c, """SELECT id,attempt FROM knowledge_ingest_jobs
-                    WHERE status='running' AND lease_until<NOW(6) FOR UPDATE SKIP LOCKED""")
+                    WHERE status='running' AND lease_until<UTC_TIMESTAMP(6) FOR UPDATE SKIP LOCKED""")
                 for j in expired:
                     status = "failed" if j["attempt"] >= tries else "queued"
                     await execute(c, """UPDATE knowledge_ingest_jobs SET status=:s,token=NULL,
                         last_error_code='LEASE_EXPIRED' WHERE id=:j""", s=status, j=j["id"])
                     if status == "queued":
-                        await execute(c, "REPLACE INTO kb_outbox(job_id,epoch) VALUES(:id,:a)",
+                        await execute(c, "REPLACE INTO kb_outbox(job_id,epoch,available_at) VALUES(:id,:a,UTC_TIMESTAMP(6))",
                                       id=j["id"], a=j["attempt"] + 1)
-                due = await rows(c, """SELECT * FROM kb_outbox WHERE available_at<=NOW(6)
+                due = await rows(c, """SELECT * FROM kb_outbox WHERE available_at<=UTC_TIMESTAMP(6)
                     LIMIT 20 FOR UPDATE SKIP LOCKED""")
                 for item in due:
-                    await execute(c, """UPDATE kb_outbox SET available_at=NOW(6)+INTERVAL 20 SECOND
+                    await execute(c, """UPDATE kb_outbox SET available_at=TIMESTAMPADD(SECOND,20,UTC_TIMESTAMP(6))
                         WHERE job_id=:job_id""", job_id=item["job_id"])
             for item in due:
                 await redis.xadd(stream, {"job": item["job_id"], "epoch": item["epoch"]})
@@ -44,8 +44,8 @@ async def renew(jid, token):
     while True:
         await asyncio.sleep(lease / 3)
         async with engine.begin() as c:
-            r = await execute(c, """UPDATE knowledge_ingest_jobs SET lease_until=TIMESTAMPADD(SECOND,:l,NOW(6))
-                WHERE id=:j AND token=:t AND status='running' AND lease_until>NOW(6)""",
+            r = await execute(c, """UPDATE knowledge_ingest_jobs SET lease_until=TIMESTAMPADD(SECOND,:l,UTC_TIMESTAMP(6))
+                WHERE id=:j AND token=:t AND status='running' AND lease_until>UTC_TIMESTAMP(6)""",
                               j=jid, t=token, l=lease)
             if not r.rowcount:
                 return
@@ -60,14 +60,14 @@ async def ingest(jid, epoch):
         if not job:
             return
         await execute(c, """UPDATE knowledge_ingest_jobs SET status='running',progress=5,
-            last_error_code=NULL,token=:t,attempt=:a,lease_until=TIMESTAMPADD(SECOND,:l,NOW(6))
+            last_error_code=NULL,token=:t,attempt=:a,lease_until=TIMESTAMPADD(SECOND,:l,UTC_TIMESTAMP(6))
             WHERE id=:j""", t=token, a=epoch, j=jid, l=lease)
         await execute(c, "DELETE FROM kb_outbox WHERE job_id=:j", j=jid)
         raw = await one(c, "SELECT body FROM kb_originals WHERE job_id=:j", j=jid)
 
     async def owned(c):
         if not await one(c, """SELECT id FROM knowledge_ingest_jobs WHERE id=:j AND token=:t
-            AND lease_until>NOW(6) FOR UPDATE""", j=jid, t=token):
+            AND lease_until>UTC_TIMESTAMP(6) FOR UPDATE""", j=jid, t=token):
             raise RuntimeError("STALE")
 
     heartbeat = asyncio.create_task(renew(jid, token))
@@ -117,7 +117,7 @@ async def ingest(jid, epoch):
             await execute(c, """UPDATE knowledge_ingest_jobs SET status=:s,last_error_code=:code,
                 token=NULL WHERE id=:j""", j=jid, s="queued" if retry else "failed", code=code)
             if retry:
-                await execute(c, "INSERT INTO kb_outbox VALUES(:j,:a,NOW(6)+INTERVAL 5 SECOND)", j=jid, a=epoch+1)
+                await execute(c, "INSERT INTO kb_outbox VALUES(:j,:a,TIMESTAMPADD(SECOND,5,UTC_TIMESTAMP(6)))", j=jid, a=epoch+1)
     finally:
         heartbeat.cancel()
         await asyncio.gather(heartbeat, return_exceptions=True)

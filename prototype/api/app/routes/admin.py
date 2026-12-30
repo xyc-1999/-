@@ -169,7 +169,7 @@ async def document(file: UploadFile = File(), title: str = Form(max_length=200),
             VALUES(:j,:d,:t,:g,:e,:x,:h,:b,'queued')""", j=job,d=doc,t=title.strip(),g=grade.strip(),
                       e=edition.strip(),x=suffix,h=v.digest(data),b=v.build)
         await execute(c, "INSERT INTO kb_originals VALUES(:j,UNHEX(:data))", j=job,data=data.hex())
-        await execute(c, "INSERT INTO kb_outbox(job_id) VALUES(:j)", j=job)
+        await execute(c, "INSERT INTO kb_outbox(job_id,available_at) VALUES(:j,UTC_TIMESTAMP(6))", j=job)
     return dict(document_id=doc,job_id=job,status="queued",mode="milvus")
 
 

@@ -32,3 +32,26 @@ class TextbookTests(TestCase):
             parse(data.getvalue(), ".pdf")
         with self.assertRaises(InvalidDocument):
             parse(b"\xff", ".txt")
+
+    def test_kb_sql_uses_utc_timestamp_consistently(self):
+        import re
+        from pathlib import Path
+
+        app_dir = Path(__file__).resolve().parents[1] / "app"
+        for py_file in app_dir.rglob("*.py"):
+            text = py_file.read_text(encoding="utf8")
+            self.assertIsNone(
+                re.search(r"\bNOW\s*\(", text, re.I),
+                f"{py_file} 仍包含 NOW()，请统一为 UTC_TIMESTAMP(6)",
+            )
+
+        kb_worker = (app_dir / "workers" / "knowledge.py").read_text(encoding="utf8")
+        self.assertIn("UTC_TIMESTAMP(6)", kb_worker)
+        for stmt in re.findall(r"(?:INSERT|REPLACE)\s+INTO\s+kb_outbox[^\"']*", kb_worker, re.I):
+            self.assertIn("UTC_TIMESTAMP(6)", stmt)
+
+        admin_route = (app_dir / "routes" / "admin.py").read_text(encoding="utf8")
+        self.assertIn(
+            "INSERT INTO kb_outbox(job_id,available_at) VALUES(:j,UTC_TIMESTAMP(6))",
+            admin_route,
+        )
