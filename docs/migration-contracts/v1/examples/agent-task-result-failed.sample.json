@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "task_id": "gen_f1e2d3c4b5a64978876543210fedcba9",
+  "execution_token": "tok_99887766554433221100ffeeddccbbaa",
+  "trace_id": "tr_deadbeef00114223944556677889900a",
+  "session_id": "ses_8821c0aa11223344556677889900aabb",
+  "revision": 5,
+  "status": "failed",
+  "answer": "答疑服务暂时不可用，请重新尝试或主动转接教师。",
+  "answer_kind": null,
+  "suggested_action": "fail",
+  "reason_code": "llm_output_invalid",
+  "clarification_count": 0,
+  "citations": [],
+  "route_meta": {
+    "strategy": "failed",
+    "relation": "new",
+    "standalone_question": "请比较二次函数与指数函数的增长速度。",
+    "retrieval_attempts": 1
+  },
+  "metrics": {
+    "chat_model": "Qwen/Qwen2.5-32B-Instruct",
+    "verifier_model": "deepseek-ai/DeepSeek-V3",
+    "prompt_tokens": 980,
+    "completion_tokens": 412,
+    "retrieval_ms": 310,
+    "llm_ms": 8650
+  },
+  "trace_events": [
+    {
+      "node": "verify_general",
+      "attempt": 1,
+      "status": "retry",
+      "reason_code": "llm_output_invalid",
+      "duration_ms": 4210,
+      "details": {
+        "error": "missing_action"
+      }
+    },
+    {
+      "node": "verify_general",
+      "attempt": 2,
+      "status": "failed",
+      "reason_code": "llm_output_invalid",
+      "duration_ms": 4440,
+      "details": {
+        "error": "missing_action"
+      }
+    }
+  ],
+  "started_at": "2026-12-24T04:10:00.000Z",
+  "completed_at": "2026-12-24T04:10:09.120Z"
+}

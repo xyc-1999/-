@@ -1,0 +1,412 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "知问学堂 Python Agent 内部控制面 API",
+    "version": "1.0.0",
+    "description": "仅在 Docker 内网 :8910 暴露给 Spring Boot 业务后端调用，禁止映射至宿主机或公网。所有请求必须通过 HMAC-SHA256 服务间签名校验与防重放检查。"
+  },
+  "servers": [
+    {
+      "url": "http://agent-service:8910",
+      "description": "Docker 内部网络地址"
+    }
+  ],
+  "security": [
+    {
+      "ServiceHmac": []
+    }
+  ],
+  "paths": {
+    "/internal/v1/health/live": {
+      "get": {
+        "operationId": "internalHealthLive",
+        "summary": "内部服务存活探针",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "存活",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/health/ready": {
+      "get": {
+        "operationId": "internalHealthReady",
+        "summary": "内部服务就绪探针（检查 Redis Streams、Milvus 与模型配置）",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XServiceId"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "$ref": "#/components/parameters/XTraceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "description": "依赖未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/tasks/{task_id}/cancel": {
+      "post": {
+        "operationId": "cancelAgentTask",
+        "summary": "取消正在执行的 LangGraph 问答任务",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XServiceId"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "$ref": "#/components/parameters/XTraceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取消信号已登记或任务已结束",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "execution_token 不匹配",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/kb-jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancelKbJob",
+        "summary": "取消正在执行的教材解析/向量化任务",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XServiceId"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "$ref": "#/components/parameters/XTraceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取消信号已登记或任务已结束",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ServiceHmac": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Signature",
+        "description": "HMAC-SHA256(secret, METHOD + '\\n' + PATH_WITH_QUERY + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + SHA256_HEX(BODY))"
+      }
+    },
+    "parameters": {
+      "XServiceId": {
+        "name": "X-Service-Id",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "edu-rag-java"
+          ]
+        }
+      },
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": true,
+        "description": "UTC Unix 秒级时间戳，允许偏差 ±60s。",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$"
+        }
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": true,
+        "description": "单次请求唯一随机串，Redis SET NX EX 120 防重放。",
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64
+        }
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "XTraceId": {
+        "name": "X-Trace-Id",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      }
+    },
+    "schemas": {
+      "HealthStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "ReadyStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "dependencies",
+          "index_build_id"
+        ],
+        "properties": {
+          "status": {
+            "const": "ready"
+          },
+          "dependencies": {
+            "type": "object",
+            "properties": {
+              "redis": {
+                "type": "string"
+              },
+              "milvus": {
+                "type": "string"
+              },
+              "minio": {
+                "type": "string"
+              },
+              "model_config": {
+                "type": "string"
+              }
+            }
+          },
+          "index_build_id": {
+            "type": "string"
+          }
+        }
+      },
+      "CancelRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "execution_token",
+          "reason"
+        ],
+        "properties": {
+          "execution_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "user_cancelled",
+              "session_cleared",
+              "timeout"
+            ]
+          }
+        }
+      },
+      "CancelResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accepted",
+          "state"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "cancelling",
+              "already_finished",
+              "not_found"
+            ]
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "request_id",
+              "retryable"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "签名无效、时间戳超窗或 Nonce 重放",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  }
+}

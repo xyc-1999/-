@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "job_id": "job_f290a8c1e7b345d09a81b2c3d4e5f601",
+  "document_id": "1d9cf922c88dd83db099557de6f66e9e",
+  "trace_id": "tr_kb001122334445568778899aabbccdde",
+  "execution_token": "tok_kb556677889900112233445566778899",
+  "epoch": 1,
+  "subject_id": "math",
+  "title": "初中数学核心知识·方程与不等式",
+  "grade": "七至九年级",
+  "edition": "人教版",
+  "suffix": ".md",
+  "file_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "storage_uri": "s3://edu-rag-kb/originals/2026/12/job_f290a8c1e7b345d09a81b2c3d4e5f601.md",
+  "index_build_id": "859b263ae077d43f5e03d3ad044b88986cc9bea2d90bdc4ce804720d1a4dc77b",
+  "chunk_config": {
+    "chunk_size": 800,
+    "chunk_overlap": 120,
+    "chunking_version": "chapter_formula_v1"
+  },
+  "embedding_config": {
+    "model": "Qwen/Qwen3-Embedding-0.6B",
+    "dimension": 1024,
+    "space_version": "qwen3_06b_dim1024_v1"
+  },
+  "deadline_utc": "2026-12-24T04:20:00Z"
+}

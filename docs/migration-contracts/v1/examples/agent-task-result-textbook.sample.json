@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "task_id": "gen_a5e499d5aa6c15b4569d1102d8e72ef5",
+  "execution_token": "tok_7e4d12ab98cd451092ef001122334455",
+  "trace_id": "tr_91ab03cc41ef48c9a8d2e10b76543210",
+  "session_id": "ses_8821c0aa11223344556677889900aabb",
+  "revision": 3,
+  "status": "completed",
+  "answer": "**结论** 例如方程 x² - 4x + 3 = 0 有两个不相等的实数根。\n\n**讲解**\n\n1. 对照 ax² + bx + c = 0，确定系数 a = 1，b = -4，c = 3。\n2. 代入判别式 Δ = b² - 4ac = (-4)² - 4×1×3 = 16 - 12 = 4。\n3. 因为 Δ = 4 > 0，所以方程有两个不相等的实数根。",
+  "answer_kind": "textbook",
+  "suggested_action": "publish",
+  "reason_code": null,
+  "clarification_count": 0,
+  "citations": [
+    {
+      "chunk_id": "7f02d4c6074a9a162f8ca4e408f2deac925c5f7d33b9dd6781a1a8027c0333b3",
+      "document_id": "1d9cf922c88dd83db099557de6f66e9e",
+      "version": "job_f290a8c1e7b345d09a81b2c3d4e5f601",
+      "publication_revision": 1,
+      "subject_id": "math",
+      "title": "初中数学核心知识·方程与不等式",
+      "chapter": "一元二次方程的根的判别式",
+      "grade": "七至九年级",
+      "edition": "人教版",
+      "page": null,
+      "end_page": null,
+      "content_hash": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "text": "对于实系数一元二次方程 ax²+bx+c=0（a≠0），判别式 Δ=b²-4ac。当 Δ>0 时方程有两个不相等的实数根。"
+    }
+  ],
+  "route_meta": {
+    "strategy": "textbook",
+    "relation": "follow_up",
+    "standalone_question": "请举一道例题说明一元二次方程判别式的用法。",
+    "retrieval_attempts": 1
+  },
+  "metrics": {
+    "chat_model": "Qwen/Qwen2.5-32B-Instruct",
+    "verifier_model": "deepseek-ai/DeepSeek-V3",
+    "prompt_tokens": 1140,
+    "completion_tokens": 218,
+    "retrieval_ms": 482,
+    "llm_ms": 4310
+  },
+  "trace_events": [
+    {
+      "node": "understand",
+      "attempt": 1,
+      "status": "ok",
+      "reason_code": null,
+      "duration_ms": 1120,
+      "details": {
+        "relation": "follow_up",
+        "intent": "course",
+        "dependency": "preferred"
+      }
+    },
+    {
+      "node": "retrieve",
+      "attempt": 1,
+      "status": "ok",
+      "reason_code": null,
+      "duration_ms": 482,
+      "details": {
+        "chunk_count": 5
+      }
+    },
+    {
+      "node": "assess_evidence",
+      "attempt": 1,
+      "status": "ok",
+      "reason_code": null,
+      "duration_ms": 790,
+      "details": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "node": "verify_answer",
+      "attempt": 1,
+      "status": "ok",
+      "reason_code": null,
+      "duration_ms": 1240,
+      "details": {
+        "review_action": "PASS"
+      }
+    }
+  ],
+  "started_at": "2026-12-24T04:00:01.100Z",
+  "completed_at": "2026-12-24T04:00:06.150Z"
+}

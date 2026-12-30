@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://edu-rag.local/contracts/v1/kb-ingest-result.schema.json",
+  "title": "KbIngestResult",
+  "description": "Python 知识加工 Worker 回传给 Java 业务后端的教材解析与索引构建结果契约（v1.0）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "document_id",
+    "execution_token",
+    "trace_id",
+    "epoch",
+    "status",
+    "parser",
+    "index_build_id",
+    "chunk_count",
+    "chunks_delivery_mode",
+    "chunks",
+    "chunks_manifest_uri",
+    "chunks_manifest_hash",
+    "warnings",
+    "error_code",
+    "started_at",
+    "completed_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "document_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "execution_token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "trace_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "index_ready",
+        "retry_wait",
+        "failed"
+      ]
+    },
+    "parser": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "index_build_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "chunk_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "chunks_delivery_mode": {
+      "type": "string",
+      "enum": [
+        "inline",
+        "object_uri"
+      ],
+      "description": "小文档（≤64KB）直接 inline 传分片；大文档写入 MinIO 后通过 object_uri 传清单，防止撑爆 Redis Stream。"
+    },
+    "chunks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/IngestedChunk"
+      }
+    },
+    "chunks_manifest_uri": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]*/.+"
+    },
+    "chunks_manifest_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PageWarning"
+      }
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "index_ready"
+          },
+          "chunks_delivery_mode": {
+            "const": "object_uri"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "chunks_manifest_uri": {
+            "type": "string"
+          },
+          "chunks_manifest_hash": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "index_ready"
+          },
+          "chunks_delivery_mode": {
+            "const": "inline"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "chunks": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "IngestedChunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chunk_id",
+        "ordinal",
+        "chapter",
+        "page",
+        "end_page",
+        "first_block",
+        "last_block",
+        "content_hash",
+        "body"
+      ],
+      "properties": {
+        "chunk_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chapter": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "end_page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "first_block": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "last_block": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "content_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "PageWarning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    }
+  }
+}

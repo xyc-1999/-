@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://edu-rag.local/contracts/v1/agent-task-result.schema.json",
+  "title": "AgentTaskResult",
+  "description": "Python Agent Worker 通过 Redis Streams 回传给 Java 业务后端的问答任务结果契约（v1.0）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "execution_token",
+    "trace_id",
+    "session_id",
+    "revision",
+    "status",
+    "answer",
+    "answer_kind",
+    "suggested_action",
+    "reason_code",
+    "clarification_count",
+    "citations",
+    "route_meta",
+    "metrics",
+    "trace_events",
+    "started_at",
+    "completed_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "execution_token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "trace_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "handed_off",
+        "retry_wait",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "answer": {
+      "type": "string",
+      "maxLength": 16000
+    },
+    "answer_kind": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "textbook",
+        "general",
+        "clarify",
+        "greeting",
+        null
+      ]
+    },
+    "suggested_action": {
+      "type": "string",
+      "enum": [
+        "publish",
+        "clarify",
+        "handoff",
+        "retry_later",
+        "fail"
+      ]
+    },
+    "reason_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "student_requested",
+        "school_information",
+        "clarification_exhausted",
+        "conflicting_evidence",
+        "no_matching_knowledge",
+        "insufficient_evidence",
+        "irrelevant",
+        "answer_verification_failed",
+        "queue_timeout",
+        "agent_timeout",
+        "llm_timeout",
+        "llm_rate_limited",
+        "llm_output_invalid",
+        "retrieval_unavailable",
+        "citation_invalid",
+        "stale_execution",
+        "internal_error",
+        null
+      ]
+    },
+    "clarification_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "citations": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/Citation"
+      }
+    },
+    "route_meta": {
+      "$ref": "#/$defs/RouteMeta"
+    },
+    "metrics": {
+      "$ref": "#/$defs/ExecutionMetrics"
+    },
+    "trace_events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TraceEvent"
+      }
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "Citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chunk_id",
+        "document_id",
+        "version",
+        "publication_revision",
+        "subject_id",
+        "title",
+        "chapter",
+        "grade",
+        "edition",
+        "page",
+        "end_page",
+        "content_hash",
+        "text"
+      ],
+      "properties": {
+        "chunk_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "document_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "对应 knowledge_ingest_jobs.id。"
+        },
+        "publication_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "subject_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "chapter": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "grade": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "edition": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "end_page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "content_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "RouteMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "relation",
+        "standalone_question",
+        "retrieval_attempts"
+      ],
+      "properties": {
+        "strategy": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "textbook",
+            "general",
+            "clarify",
+            "greeting",
+            "handoff",
+            "failed",
+            null
+          ]
+        },
+        "relation": {
+          "type": "string",
+          "enum": [
+            "new",
+            "follow_up",
+            "supplement",
+            "unknown"
+          ]
+        },
+        "standalone_question": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "retrieval_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      }
+    },
+    "ExecutionMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chat_model",
+        "verifier_model",
+        "prompt_tokens",
+        "completion_tokens",
+        "retrieval_ms",
+        "llm_ms"
+      ],
+      "properties": {
+        "chat_model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "verifier_model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "prompt_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completion_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retrieval_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "llm_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "TraceEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "attempt",
+        "status",
+        "reason_code",
+        "duration_ms",
+        "details"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "retry",
+            "failed"
+          ]
+        },
+        "reason_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

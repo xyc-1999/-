@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://edu-rag.local/contracts/v1/kb-ingest-task.schema.json",
+  "title": "KbIngestTask",
+  "description": "Java 业务后端派送给 Python 知识加工 Worker 的教材解析与向量入库任务契约（v1.0）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "document_id",
+    "trace_id",
+    "execution_token",
+    "epoch",
+    "subject_id",
+    "title",
+    "grade",
+    "edition",
+    "suffix",
+    "file_hash",
+    "storage_uri",
+    "index_build_id",
+    "chunk_config",
+    "embedding_config",
+    "deadline_utc"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "document_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "trace_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "execution_token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "grade": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "edition": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "suffix": {
+      "type": "string",
+      "enum": [
+        ".txt",
+        ".md",
+        ".pdf"
+      ]
+    },
+    "file_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "storage_uri": {
+      "type": "string",
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]*/.+",
+      "description": "MinIO 对象存储路径，例如 s3://edu-rag-kb/originals/2026/12/{job_id}.pdf。"
+    },
+    "index_build_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "chunk_config": {
+      "$ref": "#/$defs/ChunkConfig"
+    },
+    "embedding_config": {
+      "$ref": "#/$defs/EmbeddingConfig"
+    },
+    "deadline_utc": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "ChunkConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chunk_size",
+        "chunk_overlap",
+        "chunking_version"
+      ],
+      "properties": {
+        "chunk_size": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 4000
+        },
+        "chunk_overlap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "chunking_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "EmbeddingConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "dimension",
+        "space_version"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "dimension": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 8192
+        },
+        "space_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    }
+  }
+}

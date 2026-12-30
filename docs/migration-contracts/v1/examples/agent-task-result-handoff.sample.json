@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "task_id": "gen_b7c8d9e0f1a24b3c8d9e0f1a2b3c4d5e",
+  "execution_token": "tok_11223344556677889900aabbccddeeff",
+  "trace_id": "tr_c0ffee1234564789a0b1c2d3e4f50001",
+  "session_id": "ses_8821c0aa11223344556677889900aabb",
+  "revision": 4,
+  "status": "handed_off",
+  "answer": "校内安排需要教师确认，建议转交教师端。",
+  "answer_kind": null,
+  "suggested_action": "handoff",
+  "reason_code": "school_information",
+  "clarification_count": 0,
+  "citations": [],
+  "route_meta": {
+    "strategy": "handoff",
+    "relation": "new",
+    "standalone_question": "我们学校明天几点放学？",
+    "retrieval_attempts": 0
+  },
+  "metrics": {
+    "chat_model": "Qwen/Qwen2.5-32B-Instruct",
+    "verifier_model": "deepseek-ai/DeepSeek-V3",
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "retrieval_ms": 0,
+    "llm_ms": 0
+  },
+  "trace_events": [
+    {
+      "node": "understand",
+      "attempt": 1,
+      "status": "ok",
+      "reason_code": "school_information",
+      "duration_ms": 2,
+      "details": {
+        "rule": "school_schedule_guard"
+      }
+    }
+  ],
+  "started_at": "2026-12-24T04:05:00.010Z",
+  "completed_at": "2026-12-24T04:05:00.018Z"
+}

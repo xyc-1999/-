@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "job_id": "job_f290a8c1e7b345d09a81b2c3d4e5f601",
+  "document_id": "1d9cf922c88dd83db099557de6f66e9e",
+  "execution_token": "tok_kb556677889900112233445566778899",
+  "trace_id": "tr_kb001122334445568778899aabbccdde",
+  "epoch": 1,
+  "status": "index_ready",
+  "parser": "utf8-v1",
+  "index_build_id": "859b263ae077d43f5e03d3ad044b88986cc9bea2d90bdc4ce804720d1a4dc77b",
+  "chunk_count": 34,
+  "chunks_delivery_mode": "object_uri",
+  "chunks": [],
+  "chunks_manifest_uri": "s3://edu-rag-kb/manifests/job_f290a8c1e7b345d09a81b2c3d4e5f601/1.json",
+  "chunks_manifest_hash": "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
+  "warnings": [
+    {
+      "page": 12,
+      "code": "EMPTY_IMAGE_SKIPPED",
+      "message": "第 12 页包含无文字层插图，已保留上下文文本并记录告警供人工复核。"
+    }
+  ],
+  "error_code": null,
+  "started_at": "2026-12-24T04:10:02.000Z",
+  "completed_at": "2026-12-24T04:10:19.450Z"
+}
