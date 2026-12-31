@@ -101,6 +101,76 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(model.cancelled, "g")
         self.assertFalse(self.actions.requests or self.actions.published)
 
+    async def test_rate_limited_returns_failed_cleanly(self):
+        import inspect
+        from app.agents.tools import RateLimited
+
+        self.assertNotIn("retry_budget_remaining", inspect.signature(CourseAgent.run).parameters)
+
+        class Limited(MockModel):
+            async def understand(self, context):
+                raise RateLimited()
+
+        result = await self.ask(model=Limited())
+        self.assertEqual(result.status, "failed")
+        self.assertFalse(self.actions.requests or self.actions.published)
+
+    async def test_custom_openai_compatible_base_urls(self):
+        import os
+        from unittest.mock import AsyncMock, MagicMock, patch
+        import httpx
+        from app.providers.llm_model import DEFAULT_OPENAI_BASE_URL, SiliconFlowModel
+
+        default_model = SiliconFlowModel({"MODEL_API_KEY": "k", "LLM_CHAT_MODEL": "m"})
+        self.assertEqual(default_model.base, DEFAULT_OPENAI_BASE_URL)
+        for custom, expected in (
+            ("http://127.0.0.1:8000/v1/", "http://127.0.0.1:8000/v1"),
+            ("https://api.openai.com/v1", "https://api.openai.com/v1"),
+        ):
+            m = SiliconFlowModel({"MODEL_API_KEY": "k", "LLM_CHAT_MODEL": "m", "MODEL_BASE_URL": custom})
+            self.assertEqual(m.base, expected)
+        for bad in ("", "ftp://example.com/v1", "not-a-url"):
+            with self.assertRaises(RuntimeError):
+                SiliconFlowModel({"MODEL_API_KEY": "k", "LLM_CHAT_MODEL": "m", "MODEL_BASE_URL": bad})
+
+        env_defaults = {
+            "MILVUS_COLLECTION": "c",
+            "EMBEDDING_SPACE_VERSION": "s",
+            "KB_CHUNKING_VERSION": "r",
+            "EMBEDDING_DIMENSION": "4",
+            "EMBEDDING_BATCH_SIZE": "16",
+            "MILVUS_REQUEST_TIMEOUT_SECONDS": "5",
+            "TOP_K_VECTOR_RETRIEVAL": "5",
+            "EMBEDDING_MODEL": "m",
+            "KB_CHUNK_SIZE": "500",
+            "KB_CHUNK_OVERLAP": "50",
+            "VECTOR_METRIC": "COSINE",
+            "EMBEDDING_REQUEST_TIMEOUT_SECONDS": "5",
+            "EMBEDDING_API_KEY": "k",
+            "EMBEDDING_BASE_URL": "http://127.0.0.1:8001/v1/",
+        }
+        with patch.dict(os.environ, env_defaults):
+            from app.providers import vectors
+
+            fake_resp = MagicMock()
+            fake_resp.raise_for_status = MagicMock()
+            fake_resp.json.return_value = {"data": [{"index": 0, "embedding": [0.1] * vectors.dim}]}
+            fake_client = MagicMock()
+            fake_client.post = AsyncMock(return_value=fake_resp)
+            fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+            fake_client.__aexit__ = AsyncMock(return_value=False)
+
+            with patch.dict(vectors.env, {"EMBEDDING_API_KEY": "k", "EMBEDDING_BASE_URL": "http://127.0.0.1:8001/v1/"}), \
+                    patch.object(httpx, "AsyncClient", return_value=fake_client):
+                result = await vectors.embed(["hi"])
+            self.assertEqual(len(result), 1)
+            self.assertEqual(len(result[0]), vectors.dim)
+            self.assertEqual(fake_client.post.await_args.args[0], "http://127.0.0.1:8001/v1/embeddings")
+
+            with patch.dict(vectors.env, {"EMBEDDING_API_KEY": "k", "EMBEDDING_BASE_URL": "ftp://bad"}):
+                with self.assertRaisesRegex(ValueError, "EMBEDDING_CONFIG"):
+                    await vectors.embed(["hi"])
+
 
 class ProtocolTests(unittest.TestCase):
     def test_question_only_accepts_documented_response_modes(self):
@@ -116,3 +186,19 @@ class ProtocolTests(unittest.TestCase):
         for content in ("   ", "x" * 8001):
             with self.assertRaises(ValidationError):
                 TeacherReply(content=content, expected_revision=1)
+
+    def test_subject_ids_supports_nine_subjects(self):
+        from app.protocol import MAX_SUBJECT_IDS
+        from app.routes.sessions import Settings
+
+        nine = ["math", "chinese", "english", "physics", "chemistry", "biology", "history", "geography", "politics"]
+        q = Question(message="综合题", response_mode="normal", expected_revision=1, subject_ids=nine)
+        self.assertEqual(len(q.subject_ids), 9)
+        s = Settings(subject_ids=nine)
+        self.assertEqual(len(s.subject_ids), 9)
+
+        too_many = [f"s{i}" for i in range(MAX_SUBJECT_IDS + 1)]
+        with self.assertRaises(ValidationError):
+            Question(message="综合题", response_mode="normal", expected_revision=1, subject_ids=too_many)
+        with self.assertRaises(ValidationError):
+            Settings(subject_ids=too_many)

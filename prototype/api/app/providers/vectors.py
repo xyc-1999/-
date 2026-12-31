@@ -4,9 +4,17 @@ import json
 import math
 import os
 from functools import lru_cache
+from urllib.parse import urlparse
 
 import httpx
 from pymilvus import DataType, MilvusClient
+
+DEFAULT_OPENAI_BASE_URL = "https://api.siliconflow.cn/v1"
+
+
+def _is_valid_http_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 env = os.environ
 collection = env["MILVUS_COLLECTION"]
@@ -63,9 +71,10 @@ def ready():
 
 
 async def embed(texts):
-    key = env.get("EMBEDDING_API_KEY") or env.get("SILICONFLOW_API_KEY") or env.get("MODEL_API_KEY")
-    url = env["EMBEDDING_BASE_URL"].rstrip("/")
-    if not key or url != "https://api.siliconflow.cn/v1" or not 0 < len(texts) <= batch:
+    key = (env.get("EMBEDDING_API_KEY") or env.get("SILICONFLOW_API_KEY") or env.get("MODEL_API_KEY") or "").strip()
+    raw_url = env["EMBEDDING_BASE_URL"] if "EMBEDDING_BASE_URL" in env else DEFAULT_OPENAI_BASE_URL
+    url = (raw_url or "").strip().rstrip("/")
+    if not key or not _is_valid_http_url(url) or not 0 < len(texts) <= batch:
         raise ValueError("EMBEDDING_CONFIG")
     async with httpx.AsyncClient(timeout=float(env["EMBEDDING_REQUEST_TIMEOUT_SECONDS"])) as client:
         r = await client.post(url + "/embeddings", headers={"Authorization": "Bearer " + key},

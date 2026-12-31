@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from ..providers.retrieval import RetrievalProvider
 from .nodes import AgentNodes
 from .state import AgentState, DialogueContext, PublicResult
-from .tools import DomainActions, ModelProvider, ProviderUnavailable, RateLimited
+from .tools import DomainActions, ModelProvider, ProviderUnavailable
 
 
 class CourseAgent:
@@ -41,7 +41,7 @@ class CourseAgent:
         graph.add_edge("handoff", END)
         self._graph = graph.compile()
 
-    async def run(self, context: DialogueContext, *, retry_budget_remaining: bool = False) -> PublicResult:
+    async def run(self, context: DialogueContext) -> PublicResult:
         if hasattr(self.model, "retry"):
             self.model.retry.deadline = context.deadline
             self.model.retry.trace = self.trace
@@ -57,8 +57,6 @@ class CourseAgent:
             await self.model.cancel(context.generation_id)
             raise
         except (TimeoutError, ProviderUnavailable, ValidationError) as error:
-            if isinstance(error, RateLimited) and retry_budget_remaining:
-                raise  # 由 Worker 在同一任务总预算内重排
             if isinstance(error, TimeoutError):
                 await self.model.cancel(context.generation_id)
             return PublicResult("failed", "答疑服务暂时不可用，请重新尝试或主动转接教师。")

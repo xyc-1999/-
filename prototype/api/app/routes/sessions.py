@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
 
 from ..auth.session import identity, role
-from ..protocol import Question
+from ..protocol import MAX_SUBJECT_IDS, Question
 from ..services.domain import (
     cancel,
     enqueue,
@@ -32,7 +32,7 @@ async def student(*, actor: Annotated[dict, Depends(identity)]):
 
 class Settings(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=200)
-    subject_ids: list[str] | None = Field(None, max_length=3)
+    subject_ids: list[str] | None = Field(None, max_length=MAX_SUBJECT_IDS)
 
 
 class Speech(BaseModel):

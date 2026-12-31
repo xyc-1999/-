@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 from dataclasses import replace
 from time import monotonic
+from urllib.parse import urlparse
 import json
 import logging
 import re
@@ -23,6 +24,12 @@ from ..agents.tools import (
 from .retrieval import question_key
 
 logger = logging.getLogger(__name__)
+DEFAULT_OPENAI_BASE_URL = "https://api.siliconflow.cn/v1"
+
+
+def _is_valid_http_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
 class Answer(BaseModel):
@@ -206,11 +213,12 @@ class SiliconFlowModel:
     def __init__(self, env):
         self.env = env
         self.key = (env.get("MODEL_API_KEY") or env.get("SILICONFLOW_API_KEY") or "").strip()
-        self.base = env.get("MODEL_BASE_URL", "").rstrip("/")
+        raw_base = env["MODEL_BASE_URL"] if "MODEL_BASE_URL" in env else DEFAULT_OPENAI_BASE_URL
+        self.base = (raw_base or "").strip().rstrip("/")
         self.chat = env.get("LLM_CHAT_MODEL", "").strip()
         self.verifier = env.get("LLM_VERIFIER_MODEL") or self.chat
-        if not self.key or not self.chat or self.base != "https://api.siliconflow.cn/v1":
-            raise RuntimeError("请检查硅基流动密钥、模型名和 API 地址")
+        if not self.key or not self.chat or not _is_valid_http_url(self.base):
+            raise RuntimeError("请检查模型密钥、模型名和 API 地址")
         if env.get("MODEL_API_STYLE", "chat_completions") != "chat_completions":
             raise RuntimeError("需要 chat_completions 协议")
         self.timeout = httpx.Timeout(float(env.get("MODEL_REQUEST_TIMEOUT_SECONDS", 20)),
